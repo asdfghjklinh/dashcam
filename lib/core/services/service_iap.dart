@@ -1,13 +1,16 @@
-// lib/core/services/service_iap.dart
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
-class IAPService extends ChangeNotifier {
+class ServiceIAP extends ChangeNotifier {
+  static final ServiceIAP instance = ServiceIAP._internal();
+  ServiceIAP._internal();
+
   bool _isPremium = false;
   bool get isPremium => _isPremium;
 
-  void buyPremium() {
+  Future<void> buyPremium() async {
+    // Giả lập giao dịch In-App Purchase thành công
+    await Future.delayed(const Duration(seconds: 1));
     _isPremium = true;
     notifyListeners();
   }
 }
-

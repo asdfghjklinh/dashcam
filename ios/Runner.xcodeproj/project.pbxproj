@@ -169,10 +169,10 @@
 				EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */,
 				EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */,
 				EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */,
-				EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */,
-				EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */,
 				EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */,
 				EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */,
+				EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */,
+				EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";

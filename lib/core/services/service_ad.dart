@@ -1,39 +1,35 @@
 import 'package:flutter/foundation.dart';
 
-class AdService {
-  static final AdService _instance = AdService._internal();
-  factory AdService() => _instance;
-  AdService._internal();
+class ServiceAd {
+  static final ServiceAd instance = ServiceAd._internal();
+  ServiceAd._internal();
 
-  bool _isAdLoaded = false;
-
-  void initialize() {
-    debugPrint("AdService initialized.");
+  bool _isPremium = false;
+  void updatePremiumStatus(bool isPremium) {
+    _isPremium = isPremium;
   }
 
-  void loadOpenAppAd() {
-    debugPrint("Loading Open App Ad...");
+  void loadAppOpenAd() {
+    if (_isPremium) return;
+    debugPrint('📢 [ServiceAd] Loading App Open Ad...');
   }
 
-  void showOpenAppAdIfAvailable() {
-    debugPrint("Showing Open App Ad...");
+  void showAppOpenAdIfAvailable() {
+    if (_isPremium) return;
+    debugPrint('📢 [ServiceAd] Showing App Open Ad...');
   }
 
-  void loadInterstitialAd() {
-    debugPrint("Loading Interstitial Ad...");
+  void showInterstitialAd({required VoidCallback onDismissed}) {
+    if (_isPremium) {
+      onDismissed();
+      return;
+    }
+    debugPrint('📢 [ServiceAd] Showing Interstitial Ad...');
+    onDismissed();
   }
 
-  void showInterstitialAd({required Function onAdDismissed}) {
-    debugPrint("Showing Interstitial Ad...");
-    onAdDismissed();
-  }
-
-  void loadRewardedAd() {
-    debugPrint("Loading Rewarded Ad...");
-  }
-
-  void showRewardedAd({required Function(int amount) onUserEarnedReward}) {
-    debugPrint("Showing Rewarded Ad...");
-    onUserEarnedReward(10); // Thưởng mẫu 10 xu/điểm
+  void showRewardedAd({required Function(bool rewarded) onReward}) {
+    debugPrint('📢 [ServiceAd] Showing Rewarded Ad...');
+    onReward(true);
   }
 }

@@ -45,33 +45,72 @@ dashcam_app/
 │       ├── TelemetryOverlayRenderer.swift
 │       └── efficientdet_lite0.tflite
 │
-├── lib/
-│   ├── main.dart
-│   ├── core/
-│   │   ├── constants/                  # App constants, UI colors, Theme
-│   │   ├── services/
-│   │   │   ├── service_ad.dart         # Quản lý 4 loại Ads (Open App, Banner, Interstitial, Rewarded)
-│   │   │   ├── service_iap.dart        # Quản lý In-App Purchase / Premium status
-│   │   │   └── service_audio.dart      # Cảnh báo âm thanh (Audio alert)
-│   │   └── utils/
-│   ├── controllers/
-│   │   └── controller_dashcam_native.dart      # Điều khiển GPU/Native render
-│   ├── providers/
-│   │   ├── provider_ad.dart            # Trạng thái ẩn/hiện Ads dựa trên Premium
-│   │   ├── provider_gps.dart           # Cập nhật tọa độ, tốc độ
-│   │   └── provider_settings.dart      # Lưu cấu hình quay (Dọc/Ngang), Resolution...
-│   ├── screens/
-│   │   ├── screen_main_tab.dart        # Bottom Tabbar (Home, Premium, Settings)
-│   │   ├── screen_dashcam_home.dart    # Màn hình chính (Preview + Video Album)
-│   │   ├── screen_fullscreen.dart      # Màn hình xem Fullscreen (Quay Ngang hoặc Dọc)
-│   │   ├── screen_video_gallery.dart   # Màn hình Album danh sách video
-│   │   ├── screen_video_player.dart    # Màn hình xem lại video đã quay
-│   │   ├── screen_premium.dart         # Màn hình mua gói Premium (IAP)
-│   │   └── screen_settings.dart        # Màn hình cài đặt app
-│   └── widgets/
-│       ├── widget_camera_preview.dart  # Frame preview (Ngang/Dọc) hiển thị ở Home
-│       ├── widget_video_album.dart     # Widget hiển thị danh sách video theo ngày
-│       └── widget_banner_ad.dart       # Widget Banner Ad tái sử dụng nhiều nơi
+
+lib/
+├── main.dart
+│
+├── core/                                   # Các tài nguyên chung cho toàn bộ app
+│   ├── constants/
+│   │   ├── app_colors.dart
+│   │   └── app_styles.dart
+│   ├── services/                           # Services độc lập, tương tác với SDK/Native
+│   │   ├── service_ad.dart                 # Ads SDK (Open App, Banner, Interstitial, Rewarded)
+│   │   ├── service_iap.dart                # In-App Purchase
+│   │   ├── service_audio.dart              # Audio alert cảnh báo khoảng cách
+│   │   └── service_orientation.dart        # Theo dõi hướng thiết bị qua Gyroscope/Accelerometer
+│   └── utils/
+│       ├── formatters.dart                 # Format thời gian, vận tốc, tọa độ
+│       └── orientation_helper.dart         # Tính toán góc xoay UI (0, 90, 180, 270 độ)
+│
+├── features/                               # Chia theo từng Feature chính của App
+│   ├── dashcam/                            # Feature chính: Camera, Preview, Record, Overlay
+│   │   ├── controllers/
+│   │   │   ├── controller_dashcam_native.dart  # Bridge gọi Native GPU (Record / Render)
+│   │   │   └── controller_orientation.dart     # Quản lý hướng máy & hướng video khi nhấn Record
+│   │   ├── providers/
+│   │   │   ├── provider_dashcam_ui.dart        # Trạng thái UI: thu nhỏ camera, toggle fullscreen
+│   │   │   └── provider_gps.dart               # Tọa độ, vận tốc real-time
+│   │   └── presentation/
+│   │       ├── screens/
+│   │       │   ├── screen_dashcam_home.dart    # Màn hình chính (Responsive Dọc & Ngang)
+│   │       │   ├── screen_main_tab.dart        # Bottom Tabbar (Home, Premium, Settings)
+│   │       │   └── screen_fullscreen.dart      # Fullscreen xem/quay (xử lý back button overlay)
+│   │       └── widgets/
+│   │           ├── widget_camera_preview.dart  # Native Video Stream Preview
+│   │           ├── widget_camera_controls.dart # Nút record, nút fullscreen (xoay icon theo hướng)
+│   │           └── widget_video_album_sheet.dart# Section Album (co giãn khi bấm mũi tên)
+│   │
+│   ├── gallery/                            # Feature: Xem lại danh sách & xem video
+│   │   └── presentation/
+│   │       ├── screens/
+│   │       │   ├── screen_video_gallery.dart
+│   │       │   └── screen_video_player.dart
+│   │       └── widgets/
+│   │           └── widget_video_item.dart
+│   │
+│   ├── ads/                                # Feature: Ads Management & Premium Status
+│   │   ├── providers/
+│   │   │   └── provider_ad.dart            # Quản lý hiển thị Ad dựa trên Premium Status
+│   │   └── presentation/
+│   │       └── widgets/
+│   │           ├── widget_banner_ad.dart   # Banner Ad tự thích ứng theo bố cục Dọc/Ngang
+│   │           └── widget_app_open_ad.dart
+│   │
+│   ├── premium/                            # Feature: Mua Premium (IAP)
+│   │   └── presentation/
+│   │       └── screens/
+│   │           └── screen_premium.dart
+│   │
+│   └── settings/                           # Feature: Cài đặt app
+│       ├── providers/
+│       │   └── provider_settings.dart      # Cấu hình độ phân giải, định dạng lưu...
+│       └── presentation/
+│           └── screens/
+│               └── screen_settings.dart
+│
+└── widgets/                                # UI Components chung tái sử dụng toàn app
+    ├── widget_main_tab.dart                # Bottom/Side Navigation Bar (chuyển dạng dọc/ngang)
+    └── widget_responsive_layout.dart       # Wrapper kiểm tra Orientation để render UI phù hợp
 ```
 
 

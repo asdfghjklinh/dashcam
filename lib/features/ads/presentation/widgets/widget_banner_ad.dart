@@ -1,0 +1,22 @@
+import 'package:flutter/material.dart';
+
+class WidgetBannerAd extends StatelessWidget {
+  final bool isPremium;
+  const WidgetBannerAd({super.key, this.isPremium = false});
+
+  @override
+  Widget build(BuildContext context) {
+    if (isPremium) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      height: 50,
+      color: Colors.grey[400],
+      alignment: Alignment.center,
+      child: const Text(
+        'banner ad',
+        style: TextStyle(color: Colors.black87, fontSize: 16, fontWeight: FontWeight.w500),
+      ),
+    );
+  }
+}
