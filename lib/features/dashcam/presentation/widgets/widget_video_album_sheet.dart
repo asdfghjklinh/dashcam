@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../services/thumbnail_service.dart'; // Import service ở trên
 
 class WidgetVideoAlbumSheet extends StatelessWidget {
   final bool isExpanded;
@@ -37,7 +38,6 @@ class WidgetVideoAlbumSheet extends StatelessWidget {
       width: double.infinity,
       child: Column(
         children: [
-          // Nút mũi tên CỐ ĐỊNH ở cạnh ranh giới, không bị xoay theo RotatedBox
           InkWell(
             onTap: onToggleExpand,
             child: Container(
@@ -51,8 +51,6 @@ class WidgetVideoAlbumSheet extends StatelessWidget {
               ),
             ),
           ),
-
-          // Chỉ xoay danh sách Video & Text ngày tháng
           Expanded(
             child: RotatedBox(
               quarterTurns: quarterTurns,
@@ -95,27 +93,9 @@ class WidgetVideoAlbumSheet extends StatelessWidget {
                         itemCount: entry.value.length,
                         itemBuilder: (context, index) {
                           final file = entry.value[index];
-                          final timeStr = DateFormat('HH:mm').format(file.statSync().modified);
-
-                          return GestureDetector(
+                          return _WidgetVideoTile(
+                            file: file,
                             onTap: () => onVideoTap(file),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey[200],
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.play_circle_fill, color: Colors.black54, size: 20),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    timeStr,
-                                    style: const TextStyle(color: Colors.black87, fontSize: 10),
-                                  ),
-                                ],
-                              ),
-                            ),
                           );
                         },
                       ),
@@ -127,6 +107,74 @@ class WidgetVideoAlbumSheet extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Widget hiển thị Thumbnail thật cho từng Item Video
+class _WidgetVideoTile extends StatelessWidget {
+  final File file;
+  final VoidCallback onTap;
+
+  const _WidgetVideoTile({
+    required this.file,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final timeStr = DateFormat('HH:mm').format(file.statSync().modified);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.black12,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Hiển thị Thumbnail thật lưu trong máy
+            FutureBuilder<File?>(
+              future: ThumbnailService.getOrCreateThumbnail(file),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
+                  return Image.file(
+                    snapshot.data!,
+                    fit: BoxFit.cover,
+                  );
+                }
+                return Container(color: Colors.grey[300]);
+              },
+            ),
+
+            // Lớp phủ mờ + Icon Play + Thời gian
+            Container(
+              color: Colors.black26,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.play_circle_fill, color: Colors.white, size: 22),
+                  const SizedBox(height: 2),
+                  Text(
+                    timeStr,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      shadows: [
+                        Shadow(color: Colors.black, blurRadius: 4),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

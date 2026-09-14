@@ -1,5 +1,20 @@
 PODS:
   - Flutter (1.0.0)
+  - get_thumbnail_video (0.0.1):
+    - Flutter
+    - libwebp
+  - libwebp (1.6.0):
+    - libwebp/demux (= 1.6.0)
+    - libwebp/mux (= 1.6.0)
+    - libwebp/sharpyuv (= 1.6.0)
+    - libwebp/webp (= 1.6.0)
+  - libwebp/demux (1.6.0):
+    - libwebp/webp
+  - libwebp/mux (1.6.0):
+    - libwebp/demux
+  - libwebp/sharpyuv (1.6.0)
+  - libwebp/webp (1.6.0):
+    - libwebp/sharpyuv
   - TensorFlowLiteC (2.17.0):
     - TensorFlowLiteC/Core (= 2.17.0)
   - TensorFlowLiteC/Core (2.17.0)
@@ -16,19 +31,25 @@ PODS:
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
+  - get_thumbnail_video (from `.symlinks/plugins/get_thumbnail_video/ios`)
   - TensorFlowLiteSwift/Metal
 
 SPEC REPOS:
   trunk:
+    - libwebp
     - TensorFlowLiteC
     - TensorFlowLiteSwift
 
 EXTERNAL SOURCES:
   Flutter:
     :path: Flutter
+  get_thumbnail_video:
+    :path: ".symlinks/plugins/get_thumbnail_video/ios"
 
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  get_thumbnail_video: 1a754d46b860dffefcc57b7290a43089cd5d7e58
+  libwebp: af5937a13536ef73f3784d69cc342b98961acf33
   TensorFlowLiteC: eac6d689a8d391d1b202dc59e3d9165ba64aaf73
   TensorFlowLiteSwift: 723fe42222815e72490c79feeff05305530de393
 

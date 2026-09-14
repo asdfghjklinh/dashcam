@@ -4,7 +4,7 @@ mkdir -p android/app/src/main/assets
 
 # 2. Tạo các thư mục Dart ở tầng Flutter (lib)
 mkdir -p lib/core/constants lib/core/services lib/core/utils \
-         lib/features/dashcam/controllers lib/features/dashcam/providers lib/features/dashcam/presentation/screens lib/features/dashcam/presentation/widgets \
+         lib/features/dashcam/controllers lib/features/dashcam/providers lib/features/dashcam/presentation/screens lib/features/dashcam/presentation/widgets lib/features/dashcam/presentation/services \
          lib/features/gallery/presentation/screens lib/features/gallery/presentation/widgets \
          lib/features/ads/providers lib/features/ads/presentation/widgets \
          lib/features/premium/presentation/screens \
@@ -28,11 +28,13 @@ touch lib/main.dart \
       lib/features/dashcam/presentation/screens/screen_fullscreen.dart \
       lib/features/dashcam/presentation/widgets/widget_camera_preview.dart \
       lib/features/dashcam/presentation/widgets/widget_camera_controls.dart \
+      lib/features/dashcam/presentation/widgets/widget_video_player_dialog.dart \
       lib/features/dashcam/presentation/widgets/widget_iphone_record_button.dart \
       lib/features/dashcam/presentation/widgets/widget_video_album_sheet.dart \
       lib/features/gallery/presentation/screens/screen_video_gallery.dart \
       lib/features/gallery/presentation/screens/screen_video_player.dart \
       lib/features/gallery/presentation/widgets/widget_video_item.dart \
+      lib/features/dashcam/presentation/services/thumbnail_service.dart \
       lib/features/ads/providers/provider_ad.dart \
       lib/features/ads/presentation/widgets/widget_banner_ad.dart \
       lib/features/ads/presentation/widgets/widget_app_open_ad.dart \
