@@ -51,6 +51,8 @@ dependencies:
   sensors_plus: ^7.1.0
   # 9. Tạo Thumbnail tĩnh cho video đã quay
   get_thumbnail_video: ^0.7.3
+  # 10. Thư viện chia sẻ file (Share sheet)
+  share_plus: ^13.3.0
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.

@@ -166,6 +166,7 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
               quarterTurns: _quarterTurns,
               videoFiles: _videoFiles,
               onVideoTap: _playVideoFullscreen,
+              onVideosChanged: _loadRecordedVideos, // Đọc lại danh sách khi thực hiện xóa video
             ),
           ),
 
