@@ -30,18 +30,19 @@ class ScreenSettings extends StatelessWidget {
               ListTile(
                 title: const Text('Hướng màn hình'),
                 // subtitle: Text(settings.screenOrientation.label),
-                trailing: SegmentedButton<AppScreenOrientation>(
-                  segments: AppScreenOrientation.values
+                trailing: DropdownButton<AppScreenOrientation>(
+                  value: settings.screenOrientation,
+                  underline: const SizedBox.shrink(),
+                  items: AppScreenOrientation.values
                       .map(
-                        (opt) => ButtonSegment<AppScreenOrientation>(
+                        (opt) => DropdownMenuItem<AppScreenOrientation>(
                       value: opt,
-                      label: Text(opt.label, style: const TextStyle(fontSize: 12)),
+                      child: Text(opt.label),
                     ),
                   )
                       .toList(),
-                  selected: {settings.screenOrientation},
-                  onSelectionChanged: (set) {
-                    settings.setScreenOrientation(set.first);
+                  onChanged: (val) {
+                    if (val != null) settings.setScreenOrientation(val);
                   },
                 ),
               ),
@@ -54,7 +55,7 @@ class ScreenSettings extends StatelessWidget {
                   underline: const SizedBox.shrink(),
                   items: VideoResolutionOption.values
                       .map(
-                        (res) => DropdownMenuItem(
+                        (res) => DropdownMenuItem<VideoResolutionOption>(
                       value: res,
                       child: Text(res.label),
                     ),
@@ -69,18 +70,19 @@ class ScreenSettings extends StatelessWidget {
               ListTile(
                 title: const Text('Đơn vị tốc độ'),
                 subtitle: Text('Hiển thị tốc độ & khoảng cách theo ${settings.speedUnit.label}'),
-                trailing: SegmentedButton<SpeedUnitOption>(
-                  segments: SpeedUnitOption.values
+                trailing: DropdownButton<SpeedUnitOption>(
+                  value: settings.speedUnit,
+                  underline: const SizedBox.shrink(),
+                  items: SpeedUnitOption.values
                       .map(
-                        (unit) => ButtonSegment<SpeedUnitOption>(
+                        (unit) => DropdownMenuItem<SpeedUnitOption>(
                       value: unit,
-                      label: Text(unit.label),
+                      child: Text(unit.label),
                     ),
                   )
                       .toList(),
-                  selected: {settings.speedUnit},
-                  onSelectionChanged: (set) {
-                    settings.setSpeedUnit(set.first);
+                  onChanged: (val) {
+                    if (val != null) settings.setSpeedUnit(val);
                   },
                 ),
               ),
@@ -152,17 +154,23 @@ class ScreenSettings extends StatelessWidget {
                         '${settings.alertDistanceInCurrentUnit.toStringAsFixed(0)} ${settings.distanceUnitLabel}',
                         onChanged: settings.setAlertDistanceInCurrentUnit,
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Cảnh báo trên màn hình'),
-                        value: settings.screenAlert,
-                        onChanged: settings.setScreenAlert,
+                      Material(
+                        color: Colors.transparent,
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Cảnh báo trên màn hình'),
+                          value: settings.screenAlert,
+                          onChanged: settings.setScreenAlert,
+                        ),
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Cảnh báo âm thanh'),
-                        value: settings.soundAlert,
-                        onChanged: settings.setSoundAlert,
+                      Material(
+                        color: Colors.transparent,
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Cảnh báo âm thanh'),
+                          value: settings.soundAlert,
+                          onChanged: settings.setSoundAlert,
+                        ),
                       ),
                     ],
                   ),
@@ -187,9 +195,10 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
