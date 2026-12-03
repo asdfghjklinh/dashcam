@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 
 enum AppScreenOrientation {
   landscape('landscape', 'Ngang'),
@@ -97,6 +98,44 @@ class ProviderSettings extends ChangeNotifier {
   bool get screenAlert => _screenAlert;
   bool get soundAlert => _soundAlert;
   double get thumbnailSize => _thumbnailSize;
+
+  /// Hướng thô từ cảm biến: 0 = Dọc đúng, 1 = Ngang trái, 2 = Dọc ngược, 3 = Ngang phải
+  int? detectRawQuarterTurns(AccelerometerEvent event) {
+    if (event.x > 6.0) return 1;
+    if (event.x < -6.0) return 3;
+    if (event.y > 6.0) return 0;
+    if (event.y < -6.0) return 2;
+    return null;
+  }
+
+  /// Xác định `quarterTurns` mới cần vẽ lại. Trả về `null` nếu KHÔNG cần vẽ lại.
+  int? nextQuarterTurnsForOrientation({
+    required AppScreenOrientation orientation,
+    required int currentTurns,
+    required int? rawTurns,
+  }) {
+    if (rawTurns == null) return null;
+
+    switch (orientation) {
+      case AppScreenOrientation.portrait:
+      // Luôn giữ Dọc đúng (0), không vẽ lại theo cảm biến
+        return currentTurns == 0 ? null : 0;
+
+      case AppScreenOrientation.landscape:
+      // Chỉ quan tâm Ngang trái (1) <-> Ngang phải (3), bỏ qua Dọc (0) & Dọc ngược (2)
+        if (rawTurns == 1 || rawTurns == 3) {
+          return rawTurns != currentTurns ? rawTurns : null;
+        }
+        return null;
+
+      case AppScreenOrientation.auto:
+      // 3 hướng: Ngang trái (1), Dọc đúng (0), Ngang phải (3)
+        if (rawTurns == 0 || rawTurns == 1 || rawTurns == 3) {
+          return rawTurns != currentTurns ? rawTurns : null;
+        }
+        return null;
+    }
+  }
 
   /// Giá trị khoảng cách cảnh báo hiển thị theo đơn vị tốc độ (m nếu km/h, ft nếu mph)
   double get alertDistanceInCurrentUnit {

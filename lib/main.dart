@@ -1,7 +1,10 @@
+// File: lib/main.dart
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:dashcam/core/services/service_orientation.dart';
+import 'package:dashcam/features/settings/providers/provider_settings.dart';
 import 'features/dashcam/presentation/screens/screen_main_tab.dart';
-import 'features/settings/providers/provider_settings.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,11 +17,15 @@ void main() async {
 
   final settings = ProviderSettings();
   await settings.loadSettings();
+  final orientationService = ServiceOrientation(settings: settings);
 
   runApp(
     SettingsScope(
       settings: settings,
-      child: const DashcamApp(),
+      child: OrientationScope(
+        service: orientationService,
+        child: const DashcamApp(),
+      ),
     ),
   );
 }

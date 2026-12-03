@@ -1,10 +1,9 @@
 // File: lib/features/dashcam/presentation/screens/screen_dashcam_home.dart
 
-import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sensors_plus/sensors_plus.dart';
+import 'package:dashcam/core/services/service_orientation.dart';
 
 import '../../controllers/controller_dashcam_native.dart';
 import '../widgets/widget_camera_controls.dart';
@@ -25,38 +24,11 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
   bool _isAlbumExpanded = false;
   List<FileSystemEntity> _videoFiles = [];
 
-  int _quarterTurns = 0;
-  StreamSubscription<AccelerometerEvent>? _accelSubscription;
-
   @override
   void initState() {
     super.initState();
     _initCamera();
     _loadRecordedVideos();
-    _listenSensors();
-  }
-
-  void _listenSensors() {
-    _accelSubscription = accelerometerEventStream().listen((AccelerometerEvent event) {
-      int newTurns = _quarterTurns;
-      if (event.x > 5.5) {
-        newTurns = 1; // Xoay ngang sang trái
-      } else if (event.x < -5.5) {
-        newTurns = 3; // Xoay ngang sang phải
-      } else if (event.y > 5.5) {
-        newTurns = 0; // Đặt dọc chuẩn
-      }
-
-      if (newTurns != _quarterTurns && mounted) {
-        setState(() => _quarterTurns = newTurns);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _accelSubscription?.cancel();
-    super.dispose();
   }
 
   Future<void> _initCamera() async {
@@ -110,11 +82,12 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
 
   @override
   Widget build(BuildContext context) {
+    final quarterTurns = OrientationScope.of(context).quarterTurns;
     final screenHeight = MediaQuery.of(context).size.height;
-    final double cameraHeight = _isAlbumExpanded ? screenHeight * 0.28 : screenHeight * 0.45;
+    final double cameraHeight =
+    _isAlbumExpanded ? screenHeight * 0.28 : screenHeight * 0.45;
 
     return Scaffold(
-      // AppBar giữ cố định tiêu đề "Dashcam" ở đỉnh máy (không xoay)
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -132,7 +105,6 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
       ),
       body: Column(
         children: [
-          // Khung Camera hiển thị chuẩn tỷ lệ 9:16
           AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             height: cameraHeight,
@@ -149,30 +121,25 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
                   )
                 else
                   const Center(child: CircularProgressIndicator(color: Colors.white)),
-
                 WidgetCameraControls(
                   isRecording: _isRecording,
                   onRecordTap: _toggleRecord,
-                  quarterTurns: _quarterTurns,
+                  quarterTurns: quarterTurns,
                   onFullscreenTap: _openFullscreenCamera,
                 ),
               ],
             ),
           ),
-
-          // Section Album hiển thị danh sách video theo ngày
           Expanded(
             child: WidgetVideoAlbumSheet(
               isExpanded: _isAlbumExpanded,
               onToggleExpand: () => setState(() => _isAlbumExpanded = !_isAlbumExpanded),
-              quarterTurns: _quarterTurns,
+              quarterTurns: quarterTurns,
               videoFiles: _videoFiles,
               onVideoTap: _playVideoFullscreen,
-              onVideosChanged: _loadRecordedVideos, // Đọc lại danh sách khi thực hiện xóa video
+              onVideosChanged: _loadRecordedVideos,
             ),
           ),
-
-          // Section Banner Ad ở chân trang
           const WidgetBannerAd(),
         ],
       ),

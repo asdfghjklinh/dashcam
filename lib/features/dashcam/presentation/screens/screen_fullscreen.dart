@@ -1,10 +1,9 @@
 // File: lib/features/dashcam/presentation/screens/screen_fullscreen.dart
 
-import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:sensors_plus/sensors_plus.dart';
 import 'package:video_player/video_player.dart';
+import 'package:dashcam/core/services/service_orientation.dart';
 import '../../../ads/presentation/widgets/widget_banner_ad.dart';
 
 enum FullscreenMode { camera, playback }
@@ -37,16 +36,12 @@ class ScreenFullscreen extends StatefulWidget {
 }
 
 class _ScreenFullscreenState extends State<ScreenFullscreen> {
-  int _quarterTurns = 0;
-  StreamSubscription<AccelerometerEvent>? _accelSubscription;
-
   VideoPlayerController? _videoController;
   bool _isVideoInitialized = false;
 
   @override
   void initState() {
     super.initState();
-    _listenSensors();
 
     if (widget.mode == FullscreenMode.playback && widget.videoFile != null) {
       _videoController = VideoPlayerController.file(widget.videoFile!)
@@ -59,38 +54,23 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
     }
   }
 
-  void _listenSensors() {
-    _accelSubscription = accelerometerEventStream().listen((event) {
-      int newTurns = _quarterTurns;
-      if (event.x > 5.5) {
-        newTurns = 1; // Xoay ngang sang trái
-      } else if (event.x < -5.5) {
-        newTurns = 3; // Xoay ngang sang phải
-      } else if (event.y > 5.5) {
-        newTurns = 0; // Đứng
-      }
-      if (newTurns != _quarterTurns && mounted) {
-        setState(() => _quarterTurns = newTurns);
-      }
-    });
-  }
-
   @override
   void dispose() {
-    _accelSubscription?.cancel();
     _videoController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final int quarterTurns = OrientationScope.of(context).quarterTurns;
+
     Alignment mainBtnAlignment = Alignment.bottomCenter;
     Alignment exitAlignment = Alignment.bottomRight;
 
-    if (_quarterTurns == 1) {
+    if (quarterTurns == 1) {
       mainBtnAlignment = Alignment.centerLeft;
       exitAlignment = Alignment.bottomLeft;
-    } else if (_quarterTurns == 3) {
+    } else if (quarterTurns == 3) {
       mainBtnAlignment = Alignment.centerRight;
       exitAlignment = Alignment.topRight;
     }
@@ -109,9 +89,9 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                   if (widget.mode == FullscreenMode.camera)
                     _buildCameraView()
                   else
-                    _buildPlaybackView(),
+                    _buildPlaybackView(quarterTurns),
 
-                  // Nút Play/Pause
+                  // Nút Record / Play-Pause
                   AnimatedAlign(
                     duration: const Duration(milliseconds: 300),
                     alignment: mainBtnAlignment,
@@ -133,14 +113,16 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                               height: widget.isRecording ? 22 : 46,
                               decoration: BoxDecoration(
                                 color: Colors.red,
-                                borderRadius: BorderRadius.circular(widget.isRecording ? 6 : 23),
+                                borderRadius: BorderRadius.circular(
+                                  widget.isRecording ? 6 : 23,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       )
                           : RotatedBox(
-                        quarterTurns: _quarterTurns,
+                        quarterTurns: quarterTurns,
                         child: IconButton(
                           iconSize: 48,
                           icon: Icon(
@@ -170,9 +152,13 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(12.0),
                       child: RotatedBox(
-                        quarterTurns: _quarterTurns,
+                        quarterTurns: quarterTurns,
                         child: IconButton(
-                          icon: const Icon(Icons.fullscreen_exit, color: Colors.white, size: 30),
+                          icon: const Icon(
+                            Icons.fullscreen_exit,
+                            color: Colors.white,
+                            size: 30,
+                          ),
                           onPressed: () => Navigator.pop(context),
                         ),
                       ),
@@ -200,15 +186,14 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
         : const Center(child: CircularProgressIndicator(color: Colors.white));
   }
 
-  Widget _buildPlaybackView() {
+  Widget _buildPlaybackView(int quarterTurns) {
     if (!_isVideoInitialized || _videoController == null) {
       return const Center(child: CircularProgressIndicator(color: Colors.white));
     }
 
-    // Tự động xoay khung chứa video vừa khớp chiều ngang màn hình khi thiết bị nằm ngang
     return Center(
       child: RotatedBox(
-        quarterTurns: _quarterTurns,
+        quarterTurns: quarterTurns,
         child: FittedBox(
           fit: BoxFit.contain,
           child: SizedBox(
