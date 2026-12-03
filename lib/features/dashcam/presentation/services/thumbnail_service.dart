@@ -1,3 +1,5 @@
+// File: lib/features/dashcam/presentation/services/thumbnail_service.dart
+
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get_thumbnail_video/video_thumbnail.dart';

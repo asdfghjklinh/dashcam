@@ -1,3 +1,5 @@
+// File: lib/features/dashcam/providers/provider_dashcam_ui.dart
+
 import 'package:flutter/material.dart';
 
 class ProviderDashcamUI extends ChangeNotifier {

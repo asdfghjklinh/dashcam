@@ -1,3 +1,5 @@
+// File: lib/features/dashcam/presentation/widgets/widget_camera_controls.dart
+
 import 'package:flutter/material.dart';
 
 class WidgetCameraControls extends StatelessWidget {
