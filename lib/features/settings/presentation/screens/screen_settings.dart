@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:dashcam/core/services/service_orientation.dart';
 import 'package:dashcam/features/settings/providers/provider_settings.dart';
+import 'package:dashcam/widgets/widget_rotated_dropdown.dart';
 
 class ScreenSettings extends StatelessWidget {
   const ScreenSettings({super.key});
@@ -44,40 +45,24 @@ class ScreenSettings extends StatelessWidget {
                         ListTile(
                           title: const Text('Hướng màn hình'),
                           subtitle: Text(settings.screenOrientation.label),
-                          trailing: DropdownButton<AppScreenOrientation>(
+                          trailing: WidgetRotatedDropdown<AppScreenOrientation>(
                             value: settings.screenOrientation,
-                            underline: const SizedBox.shrink(),
-                            items: AppScreenOrientation.values
-                                .map(
-                                  (opt) => DropdownMenuItem<AppScreenOrientation>(
-                                value: opt,
-                                child: Text(opt.label),
-                              ),
-                            )
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) settings.setScreenOrientation(val);
-                            },
+                            items: AppScreenOrientation.values,
+                            labelBuilder: (opt) => opt.label,
+                            quarterTurns: quarterTurns,
+                            onChanged: settings.setScreenOrientation,
                           ),
                         ),
                         const Divider(height: 1),
                         ListTile(
                           title: const Text('Độ phân giải video'),
                           subtitle: Text(settings.videoResolution.label),
-                          trailing: DropdownButton<VideoResolutionOption>(
+                          trailing: WidgetRotatedDropdown<VideoResolutionOption>(
                             value: settings.videoResolution,
-                            underline: const SizedBox.shrink(),
-                            items: VideoResolutionOption.values
-                                .map(
-                                  (res) => DropdownMenuItem<VideoResolutionOption>(
-                                value: res,
-                                child: Text(res.label),
-                              ),
-                            )
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) settings.setVideoResolution(val);
-                            },
+                            items: VideoResolutionOption.values,
+                            labelBuilder: (res) => res.label,
+                            quarterTurns: quarterTurns,
+                            onChanged: settings.setVideoResolution,
                           ),
                         ),
                         const Divider(height: 1),
@@ -86,20 +71,12 @@ class ScreenSettings extends StatelessWidget {
                           subtitle: Text(
                             'Hiển thị tốc độ & khoảng cách theo ${settings.speedUnit.label}',
                           ),
-                          trailing: DropdownButton<SpeedUnitOption>(
+                          trailing: WidgetRotatedDropdown<SpeedUnitOption>(
                             value: settings.speedUnit,
-                            underline: const SizedBox.shrink(),
-                            items: SpeedUnitOption.values
-                                .map(
-                                  (unit) => DropdownMenuItem<SpeedUnitOption>(
-                                value: unit,
-                                child: Text(unit.label),
-                              ),
-                            )
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) settings.setSpeedUnit(val);
-                            },
+                            items: SpeedUnitOption.values,
+                            labelBuilder: (unit) => unit.label,
+                            quarterTurns: quarterTurns,
+                            onChanged: settings.setSpeedUnit,
                           ),
                         ),
                       ],
