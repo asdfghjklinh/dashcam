@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:dashcam/core/services/service_orientation.dart';
+import 'package:dashcam/features/settings/providers/provider_settings.dart';
 
 import '../../controllers/controller_dashcam_native.dart';
 import '../widgets/widget_camera_controls.dart';
@@ -24,15 +25,40 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
   bool _isAlbumExpanded = false;
   List<FileSystemEntity> _videoFiles = [];
 
+  ProviderSettings? _settings;
+  bool _isCameraInitialized = false;
+
   @override
   void initState() {
     super.initState();
-    _initCamera();
     _loadRecordedVideos();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final currentSettings = SettingsScope.of(context);
+    if (_settings != currentSettings) {
+      _settings?.removeListener(_onSettingsChanged);
+      _settings = currentSettings;
+      _settings?.addListener(_onSettingsChanged);
+    }
+
+    if (!_isCameraInitialized && _settings != null) {
+      _isCameraInitialized = true;
+      _initCamera();
+    }
+  }
+
+  void _onSettingsChanged() {
+    final settings = _settings;
+    if (settings == null || _textureId == null) return;
+    // Gửi cài đặt mới (Hướng màn hình, Độ phân giải, ADAS, Đơn vị...) xuống Native ngay lập tức
+    ControllerDashcamNative.updateSettings(settings);
+  }
+
   Future<void> _initCamera() async {
-    final id = await ControllerDashcamNative.initializeCamera();
+    final id = await ControllerDashcamNative.initializeCamera(settings: _settings);
     if (mounted) setState(() => _textureId = id);
   }
 
@@ -53,7 +79,10 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
     } else {
       final dir = await getApplicationDocumentsDirectory();
       final path = '${dir.path}/VID_${DateTime.now().millisecondsSinceEpoch}.mp4';
-      final success = await ControllerDashcamNative.startRecording(path);
+      final success = await ControllerDashcamNative.startRecording(
+        path,
+        settings: _settings,
+      );
       if (success) setState(() => _isRecording = true);
     }
   }
@@ -78,6 +107,12 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
         builder: (_) => ScreenFullscreen.playback(videoFile: file),
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _settings?.removeListener(_onSettingsChanged);
+    super.dispose();
   }
 
   @override

@@ -25,15 +25,27 @@ import Flutter
 class DashcamRecorderPlugin: NSObject, FlutterPlugin {
     private static let CHANNEL = "com.app.dashcam/recorder"
     private var cameraManager: CameraNativeManager?
+    private var methodChannel: FlutterMethodChannel?
 
     init(registrar: FlutterPluginRegistrar) {
         self.cameraManager = CameraNativeManager(textureRegistry: registrar.textures())
         super.init()
+        self.cameraManager?.onSafetyAlert = { [weak self] distance, unit, isScreenAlert, isSoundAlert in
+            DispatchQueue.main.async {
+                self?.methodChannel?.invokeMethod("onSafetyAlert", arguments: [
+                    "distance": distance,
+                    "unit": unit,
+                    "screenAlert": isScreenAlert,
+                    "soundAlert": isSoundAlert
+                ])
+            }
+        }
     }
 
     static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: CHANNEL, binaryMessenger: registrar.messenger())
         let instance = DashcamRecorderPlugin(registrar: registrar)
+        instance.methodChannel = channel
         registrar.addMethodCallDelegate(instance, channel: channel)
     }
 
@@ -45,6 +57,8 @@ class DashcamRecorderPlugin: NSObject, FlutterPlugin {
 
         switch call.method {
         case "initializeCamera":
+            let args = call.arguments as? [String: Any]
+            cameraManager.applySettings(args)
             cameraManager.initializeCamera { textureId in
                 if let textureId = textureId {
                     result(textureId)
@@ -53,17 +67,16 @@ class DashcamRecorderPlugin: NSObject, FlutterPlugin {
                 }
             }
 
-            // 🟢 Đã bỏ case "updateTelemetry" vì Native tự đọc tốc độ GPS
-//        case "updateTelemetry":
-//            if let args = call.arguments as? [String: Any],
-//               let speed = args["speed"] as? Double {
-//                cameraManager.updateTelemetry(speed: speed)
-//            }
-//            result(true)
+        case "updateSettings":
+            if let args = call.arguments as? [String: Any] {
+                cameraManager.applySettings(args)
+            }
+            result(true)
 
         case "startRecording":
             if let args = call.arguments as? [String: Any],
                let path = args["path"] as? String {
+                cameraManager.applySettings(args)
                 let success = cameraManager.startRecording(filePath: path)
                 result(success)
             } else {

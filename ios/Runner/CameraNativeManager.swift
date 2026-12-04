@@ -4,6 +4,19 @@ import Flutter
 import CoreMotion
 import CoreLocation
 
+struct DashcamRuntimeSettings {
+    var resolution: String = "1080p" // "720p", "1080p", "4k"
+    var screenOrientation: String = "auto" // "portrait", "landscape", "auto", "device"
+    var appName: String = "Dashcam"
+    var speedUnit: String = "kmh" // "kmh", "mph"
+    var frontVehicleDetection: Bool = true
+    var distanceMeasurement: Bool = true
+    var safetyDistanceAlert: Bool = true
+    var alertDistanceMeters: Double = 15.0
+    var screenAlert: Bool = true
+    var soundAlert: Bool = true
+}
+
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
     private let captureSession = AVCaptureSession()
     private var videoOutput = AVCaptureVideoDataOutput()
@@ -16,31 +29,129 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let overlayRenderer = TelemetryOverlayRenderer()
     
     private var detectedObjects: [DetectedObject] = []
-    
+    private var settings = DashcamRuntimeSettings()
+
     // Cảm biến & Telemetry Data
     private let motionManager = CMMotionManager()
     private let locationManager = CLLocationManager()
     private var currentDeviceOrientation: AVCaptureVideoOrientation = .portrait
+    private var lockedRecordingOverlayOrientation: AVCaptureVideoOrientation?
     private var currentTelemetry = TelemetryData()
     
     private var timestampTimer: Timer?
     private var recordingTimer: Timer?
     private var recordingSeconds: Int = 0
     private var isRecording = false
-    
+    private var lastAlertTime: Date = .distantPast
+
+    var onSafetyAlert: ((Double, String, Bool, Bool) -> Void)?
+
     init(textureRegistry: FlutterTextureRegistry) {
         self.textureRegistry = textureRegistry
         super.init()
-        
+
         // 1. Nhận diện AI
         visionDetector.onObjectsDetected = { [weak self] objects in
-            self?.detectedObjects = objects
+            guard let self = self else { return }
+            self.detectedObjects = objects
+            self.evaluateSafetyAlert(objects: objects)
         }
-        
+
         // 2. Kích hoạt cảm biến Hướng, GPS & Đồng hồ
         setupSensorsAndGPS()
     }
-    
+
+    func applySettings(_ args: [String: Any]?) {
+        guard let args = args else { return }
+
+        let oldResolution = settings.resolution
+        let oldOrientation = settings.screenOrientation
+
+        if let res = args["videoResolution"] as? String {
+            settings.resolution = res.lowercased()
+        }
+        if let ori = args["screenOrientation"] as? String {
+            settings.screenOrientation = ori.lowercased()
+        }
+        if let appName = args["appName"] as? String, !appName.isEmpty {
+            settings.appName = appName
+        }
+        if let speedUnit = args["speedUnit"] as? String {
+            settings.speedUnit = speedUnit.lowercased()
+        }
+        if let fvd = args["frontVehicleDetection"] as? Bool {
+            settings.frontVehicleDetection = fvd
+        }
+        if let dm = args["distanceMeasurement"] as? Bool {
+            settings.distanceMeasurement = dm
+        }
+        if let sda = args["safetyDistanceAlert"] as? Bool {
+            settings.safetyDistanceAlert = sda
+        }
+        if let alertDist = args["alertDistanceMeters"] as? Double {
+            settings.alertDistanceMeters = alertDist
+        } else if let alertDistInt = args["alertDistanceMeters"] as? Int {
+            settings.alertDistanceMeters = Double(alertDistInt)
+        }
+        if let scrAlert = args["screenAlert"] as? Bool {
+            settings.screenAlert = scrAlert
+        }
+        if let sndAlert = args["soundAlert"] as? Bool {
+            settings.soundAlert = sndAlert
+        }
+
+        currentTelemetry.appName = settings.appName
+        currentTelemetry.speedUnit = settings.speedUnit
+        currentTelemetry.showBoundingBox = settings.frontVehicleDetection
+        currentTelemetry.showDistance = settings.distanceMeasurement
+
+        // Nếu đang ở chế độ preview (chưa bấm quay) và đổi Hướng màn hình -> reset ngay để preview đồng bộ
+        if !isRecording && oldOrientation != settings.screenOrientation {
+            lockedRecordingOverlayOrientation = nil
+        }
+
+        // Nếu đổi độ phân giải và camera đã khởi tạo -> cập nhật sessionPreset tương ứng
+        if oldResolution != settings.resolution && textureId != -1 {
+            updateSessionPreset(settings.resolution)
+        }
+    }
+
+    private func presetForResolution(_ resolution: String) -> AVCaptureSession.Preset {
+        switch resolution {
+        case "720p":
+            return .hd1280x720
+        case "4k":
+            return captureSession.canSetSessionPreset(.hd4K3840x2160) ? .hd4K3840x2160 : .hd1920x1080
+        default:
+            return .hd1920x1080
+        }
+    }
+
+    private func dimensionsForResolution(_ resolution: String) -> (width: Int, height: Int, bitrate: Int) {
+        switch resolution {
+        case "720p":
+            return (720, 1280, 3_500_000)
+        case "4k":
+            return (2160, 3840, 18_000_000)
+        default:
+            return (1080, 1920, 6_000_000)
+        }
+    }
+
+    private func updateSessionPreset(_ resolution: String) {
+        let preset = presetForResolution(resolution)
+        guard captureSession.canSetSessionPreset(preset) else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            self.captureSession.beginConfiguration()
+            self.captureSession.sessionPreset = preset
+            if let connection = self.videoOutput.connection(with: .video), connection.isVideoOrientationSupported {
+                connection.videoOrientation = .portrait
+            }
+            self.captureSession.commitConfiguration()
+        }
+    }
+
     private func setupSensorsAndGPS() {
         if motionManager.isAccelerometerAvailable {
             motionManager.accelerometerUpdateInterval = 0.2
@@ -48,11 +159,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 guard let data = data, let self = self else { return }
                 let x = data.acceleration.x
                 let y = data.acceleration.y
-                
+
                 var newOrientation: AVCaptureVideoOrientation = self.currentDeviceOrientation
-                
+
                 if abs(x) > abs(y) {
-                    // 🟢 ĐỘC HƯỚNG CHUẨN CỦA GIA TỐC KẾ CẢM BIẾN IPHONE
                     if x < -0.3 {
                         newOrientation = .landscapeLeft
                     } else if x > 0.3 {
@@ -65,67 +175,132 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                         newOrientation = .portrait
                     }
                 }
-                
+
                 if newOrientation != self.currentDeviceOrientation {
                     self.currentDeviceOrientation = newOrientation
                 }
             }
         }
-        
+
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
-        
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd-MM-yyyy HH:mm:ss"
+
+        updateTimestampString()
         timestampTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.currentTelemetry.timestampString = formatter.string(from: Date())
+            self?.updateTimestampString()
         }
     }
-    
-    // Delegate GPS cập nhật Tốc độ & Tọa độ
+
+    private func updateTimestampString() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale.autoupdatingCurrent
+        formatter.timeZone = TimeZone.autoupdatingCurrent
+        formatter.dateStyle = .short
+        formatter.timeStyle = .medium
+        currentTelemetry.timestampString = formatter.string(from: Date())
+    }
+
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
-        let speed = max(0, Int(location.speed * 3.6))
-        self.currentTelemetry.speedKmH = speed
+        let speedKmh = max(0.0, location.speed * 3.6)
+        self.currentTelemetry.speedKmh = speedKmh
         self.currentTelemetry.latitude = location.coordinate.latitude
         self.currentTelemetry.longitude = location.coordinate.longitude
     }
-    
+
+    private func resolveLandscapeOrientation() -> AVCaptureVideoOrientation {
+        switch currentDeviceOrientation {
+        case .landscapeLeft, .landscapeRight:
+            return currentDeviceOrientation
+        default:
+            return .landscapeLeft
+        }
+    }
+
+    /// Hướng dùng để vẽ text overlay:
+    /// - `portrait`: luôn dọc (text ở dưới cùng bên trái theo layout dọc).
+    /// - `landscape`: ngang trái/phải theo cảm biến; khi đang ghi hình thì giữ nguyên hướng đã chốt lúc bấm quay.
+    /// - `auto`: tự xoay theo thiết bị; khi bấm quay thì chốt hướng hiện tại của thiết bị cho suốt quá trình ghi hình.
+    private func resolveOverlayOrientation() -> AVCaptureVideoOrientation {
+        let mode = settings.screenOrientation
+        if mode == "portrait" {
+            return .portrait
+        }
+
+        if isRecording, let locked = lockedRecordingOverlayOrientation {
+            return locked
+        }
+
+        if mode == "landscape" {
+            return resolveLandscapeOrientation()
+        }
+
+        // "auto"
+        switch currentDeviceOrientation {
+        case .landscapeLeft, .landscapeRight, .portrait:
+            return currentDeviceOrientation
+        case .portraitUpsideDown:
+            return .portrait
+        @unknown default:
+            return .portrait
+        }
+    }
+
+    private func evaluateSafetyAlert(objects: [DetectedObject]) {
+        guard settings.safetyDistanceAlert, settings.frontVehicleDetection else { return }
+        let isMetric = settings.speedUnit != "mph"
+        let unitLabel = isMetric ? "m" : "ft"
+
+        let closestMeters = objects
+            .map { Double($0.distanceMeters) }
+            .min()
+
+        guard let minDistMeters = closestMeters, minDistMeters <= settings.alertDistanceMeters else {
+            return
+        }
+
+        let now = Date()
+        guard now.timeIntervalSince(lastAlertTime) >= 2.5 else { return }
+        lastAlertTime = now
+
+        let displayDistance = isMetric ? minDistMeters : (minDistMeters * 3.28084)
+        onSafetyAlert?(displayDistance, unitLabel, settings.screenAlert, settings.soundAlert)
+    }
+
     func initializeCamera(completion: @escaping (Int64?) -> Void) {
         self.captureSession.beginConfiguration()
-        captureSession.sessionPreset = .hd1920x1080
-        
+        captureSession.sessionPreset = presetForResolution(settings.resolution)
+
         guard let backCamera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
               let input = try? AVCaptureDeviceInput(device: backCamera) else {
             print("❌ [CameraNativeManager] Không tìm thấy Camera sau")
             completion(nil)
             return
         }
-        
+
         if captureSession.canAddInput(input) {
             captureSession.addInput(input)
         }
-        
+
         self.videoOutput.alwaysDiscardsLateVideoFrames = true
         self.videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
         self.videoOutput.setSampleBufferDelegate(self, queue: DispatchQueue(label: "camera.frame.queue", qos: .userInitiated))
-        
+
         if captureSession.canAddOutput(self.videoOutput) {
             captureSession.addOutput(self.videoOutput)
         }
-        
-        // Cố định Frame nhận từ Camera luôn luôn là Portrait
+
         if let connection = self.videoOutput.connection(with: .video) {
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = .portrait
             }
         }
-        
+
         self.captureSession.commitConfiguration()
         textureId = textureRegistry.register(self)
-        
+
         DispatchQueue.global(qos: .userInitiated).async {
             self.captureSession.startRunning()
             DispatchQueue.main.async {
@@ -133,18 +308,29 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
         }
     }
-    
+
     // 🟢 1. Bắt đầu ghi hình
     func startRecording(filePath: String) -> Bool {
         let fileURL = URL(fileURLWithPath: filePath)
-        let success = videoEncoder.startRecording(outputURL: fileURL, orientation: self.currentDeviceOrientation)
-        
+        let dims = dimensionsForResolution(settings.resolution)
+
+        let resolvedOrientation = resolveOverlayOrientation()
+        lockedRecordingOverlayOrientation = resolvedOrientation
+
+        let success = videoEncoder.startRecording(
+            outputURL: fileURL,
+            orientation: resolvedOrientation,
+            width: dims.width,
+            height: dims.height,
+            bitrate: dims.bitrate
+        )
+
         if success {
             self.isRecording = true
             self.currentTelemetry.isRecording = true
             self.currentTelemetry.recordingDurationString = "00:00"
             self.recordingSeconds = 0
-            
+
             DispatchQueue.main.async { [weak self] in
                 self?.recordingTimer?.invalidate()
                 self?.recordingTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -156,62 +342,72 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 }
             }
             print("🎬 [CameraNativeManager] Bắt đầu ghi hình thành công: \(filePath)")
+        } else {
+            lockedRecordingOverlayOrientation = nil
         }
-        
+
         return success
     }
-    
+
     // 🟢 2. Dừng ghi hình
     func stopRecording(completion: @escaping (Bool) -> Void) {
         self.isRecording = false
-        
+        self.lockedRecordingOverlayOrientation = nil
+
         DispatchQueue.main.async { [weak self] in
             self?.recordingTimer?.invalidate()
             self?.recordingTimer = nil
         }
-        
+
         self.currentTelemetry.isRecording = false
         self.currentTelemetry.recordingDurationString = "00:00"
         self.recordingSeconds = 0
-        
+
         videoEncoder.stopRecording { success in
             print(success ? "✅ [CameraNativeManager] Dừng ghi hình thành công" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
             completion(success)
         }
     }
-    
+
     // 🟢 Callback xử lý từng Frame
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let rawPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timeStamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        
-        // 1. Nhận diện AI
-        visionDetector.processFrame(pixelBuffer: rawPixelBuffer)
-        
-        // 2. Render Overlay (Vẽ Bounding Box & Text xoay theo hướng cảm biến)
+
+        // 1. Nhận diện AI nếu bật nhận diện xe hoặc đo khoảng cách
+        if settings.frontVehicleDetection || settings.distanceMeasurement {
+            visionDetector.processFrame(pixelBuffer: rawPixelBuffer)
+        } else if !detectedObjects.isEmpty {
+            detectedObjects = []
+        }
+
+        // 2. Xác định hướng vẽ text overlay
+        let overlayOrientation = resolveOverlayOrientation()
+
+        // 3. Render Overlay bằng GPU
         let renderedPixelBuffer = overlayRenderer.renderOverlay(
             on: rawPixelBuffer,
             detectedObjects: self.detectedObjects,
             telemetry: self.currentTelemetry,
-            orientation: self.currentDeviceOrientation
+            orientation: overlayOrientation
         ) ?? rawPixelBuffer
-        
+
         self.currentPixelBuffer = renderedPixelBuffer
-        
-        // 3. Ghi hình bằng GPU Metal (Nếu đang Record)
+
+        // 4. Ghi hình bằng GPU Metal (Nếu đang Record)
         if isRecording {
             videoEncoder.encodeFrame(pixelBuffer: renderedPixelBuffer, timeStamp: timeStamp)
         }
-        
-        // 4. Cập nhật Flutter Preview
+
+        // 5. Cập nhật Flutter Preview
         textureRegistry.textureFrameAvailable(textureId)
     }
-    
+
     func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
         guard let pixelBuffer = currentPixelBuffer else { return nil }
         return Unmanaged.passRetained(pixelBuffer)
     }
-    
+
     func dispose() {
         timestampTimer?.invalidate()
         recordingTimer?.invalidate()
