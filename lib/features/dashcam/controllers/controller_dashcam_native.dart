@@ -69,6 +69,8 @@ class ControllerDashcamNative {
     try {
       final result = await _channel.invokeMethod<bool>('stopRecording');
       return result ?? false;
+    } catch (e) {
+      debugPrint('❌ [ControllerDashcamNative] stopRecording lỗi: $e');
       return false;
     }
   }
