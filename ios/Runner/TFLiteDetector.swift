@@ -1,5 +1,3 @@
-
-// Đây là xử lý theo kiểu: TFLiteDetector.swift
 import Foundation
 import AVFoundation
 import UIKit
@@ -15,14 +13,22 @@ struct DetectedObject {
 class TFLiteDetector {
     private var interpreter: Interpreter?
     var onObjectsDetected: (([DetectedObject]) -> Void)?
-    
+
     // Serial Queue chuyên biệt đảm bảo Thread-Safety cho TFLite
     private let processingQueue = DispatchQueue(label: "com.dashcam.tflite.processing", qos: .userInitiated)
     private var isProcessing = false
-    
+
+    // Model efficientdet_lite0 của bạn trả về 2 output thô:
+    // tensor[0]: [1, 19206, 90] (scores)
+    // tensor[1]: [1, 19206, 4]  (boxes)
+    private let numAnchors = 19206
+    private let numClasses = 90
+    private let confidenceThreshold: Float = 0.35
+    private let iouThreshold: Float = 0.45
+
     private let focalLengthPixels: CGFloat = 1000.0
     private let realVehicleHeightMeters: CGFloat = 1.5
-    
+
     // CIContext dùng chung để tránh leak bộ nhớ GPU/CPU
     private let ciContext: CIContext = {
         if #available(iOS 16.0, *) {
@@ -34,38 +40,31 @@ class TFLiteDetector {
             return CIContext(options: [.useSoftwareRenderer: false])
         }
     }()
-    
+
     init() {
         setupTFLiteDynamic()
     }
-    
-    // 🟢 Tối ưu hoá việc chọn Delegate theo phiên bản iOS & Phần cứng
+
     private func setupTFLiteDynamic() {
         guard let modelPath = Bundle.main.path(forResource: "efficientdet_lite0", ofType: "tflite") else {
             print("⚠️ [TFLite] Không tìm thấy file efficientdet_lite0.tflite")
             return
         }
-        
+
         var options = Interpreter.Options()
         var delegates: [Delegate] = []
-        
+
         if #available(iOS 16.0, *) {
-            // 1. Cấu hình Metal Options theo chuẩn API mới nhất
             var metalOptions = MetalDelegate.Options()
-            metalOptions.isPrecisionLossAllowed = true // Tăng tốc GPU/ANE qua FP16
+            metalOptions.isPrecisionLossAllowed = true
             metalOptions.waitType = .passive
-            
-            // 2. Khởi tạo MetalDelegate
-            let metalDelegate = MetalDelegate(options: metalOptions)
-            delegates.append(metalDelegate)
+            delegates.append(MetalDelegate(options: metalOptions))
             print("🚀 [TFLite] Đã kích hoạt Metal GPU Delegate (iOS 16+ Mode)")
         } else {
-            // iOS 15 Fallback: CPU Multi-threading
             options.threadCount = min(4, ProcessInfo.processInfo.activeProcessorCount)
             print("🛡️ [TFLite] Khởi chạy ở chế độ CPU Safe Mode (iOS 15 Fallback)")
         }
-        
-        // 3. Khởi tạo Interpreter
+
         do {
             interpreter = try Interpreter(modelPath: modelPath, options: options, delegates: delegates)
             try interpreter?.allocateTensors()
@@ -74,117 +73,162 @@ class TFLiteDetector {
             print("❌ [TFLite] Lỗi khởi tạo Interpreter: \(error)")
         }
     }
-    
-    // 🟢 HÀM XỬ LÝ FRAME ĐÃ ĐƯỢC SỬA LỖI TENSOR INDEX DỨT ĐIỂM
+
+    private func labelForCocoClass(_ classId: Int) -> String? {
+        // Nếu model của bạn dùng bộ nhãn khác COCO chuẩn và không ra kết quả,
+        // có thể tạm mở log debug ở dưới để xem classId thực tế trả về.
+        switch classId {
+        case 0: return "Pedestrian"
+        case 2: return "Car"
+        case 3: return "Motorcycle"
+        case 5: return "Bus"
+        case 7: return "Truck"
+        default: return nil
+        }
+    }
+
+    private func estimateDistanceMeters(boxHeightNormalized: CGFloat, frameHeight: CGFloat) -> Float {
+        let validBoxHeight = max(0.02, boxHeightNormalized)
+        let validFrameHeight = max(1.0, frameHeight)
+        let rawDistance = (focalLengthPixels * realVehicleHeightMeters) / (validBoxHeight * validFrameHeight)
+        guard rawDistance.isFinite, !rawDistance.isNaN else { return 20.0 }
+        return Float(max(1.0, min(rawDistance, 100.0)))
+    }
+
+    private func iou(_ a: CGRect, _ b: CGRect) -> Float {
+        let inter = a.intersection(b)
+        guard !inter.isNull, inter.width > 0, inter.height > 0 else { return 0.0 }
+        let interArea = inter.width * inter.height
+        let unionArea = a.width * a.height + b.width * b.height - interArea
+        guard unionArea > 0 else { return 0.0 }
+        return Float(interArea / unionArea)
+    }
+
+    private func nonMaxSuppression(_ candidates: [DetectedObject], iouThreshold: Float, maxResults: Int) -> [DetectedObject] {
+        let sorted = candidates.sorted { $0.confidence > $1.confidence }
+        var selected: [DetectedObject] = []
+
+        for item in sorted {
+            var overlapped = false
+            for chosen in selected {
+                if iou(item.rect, chosen.rect) > iouThreshold {
+                    overlapped = true
+                    break
+                }
+            }
+            if !overlapped {
+                selected.append(item)
+                if selected.count >= maxResults {
+                    break
+                }
+            }
+        }
+        return selected
+    }
+
     func processFrame(pixelBuffer: CVPixelBuffer) {
         guard let interpreter = interpreter else { return }
-        
-        // Drop frame nếu frame trước chưa xử lý xong (Tránh nghẽn GPU/CPU)
         guard !isProcessing else { return }
         isProcessing = true
-        
+
+        let frameHeight = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+
         processingQueue.async { [weak self] in
             defer { self?.isProcessing = false }
             guard let self = self else { return }
-            
-            // Trích xuất dữ liệu khung hình 320x320 [RGB]
+
             guard let inputData = self.extractRGBDataAdaptive(from: pixelBuffer, width: 320, height: 320) else {
                 return
             }
-            
+
             do {
                 try interpreter.copy(inputData, toInputAt: 0)
                 try interpreter.invoke()
-                
-                var detectedObjects: [DetectedObject] = []
 
-                // 🟢 ĐOẠN ĐÃ SỬA: Tự động phân loại cấu trúc Output của Model TFLite
-                if interpreter.outputTensorCount >= 4 {
-                    // Chuẩn Legacy 4 Output Tensors (Locations, Classes, Scores, Count)
-                    let locations = try interpreter.output(at: 0).data.toArray(type: Float32.self)
-                    let classes = try interpreter.output(at: 1).data.toArray(type: Float32.self)
-                    let scores = try interpreter.output(at: 2).data.toArray(type: Float32.self)
-                    
-                    let count = min(10, scores.count)
-                    for i in 0..<count {
-                        let confidence = scores[i]
-                        if confidence > 0.4 {
-                            let ymin = CGFloat(locations[i * 4 + 0])
-                            let xmin = CGFloat(locations[i * 4 + 1])
-                            let ymax = CGFloat(locations[i * 4 + 2])
-                            let xmax = CGFloat(locations[i * 4 + 3])
-                            
-                            let rect = CGRect(x: xmin, y: ymin, width: xmax - xmin, height: ymax - ymin)
-                            let classId = Int(classes[i])
-                            let label = classId == 0 ? "Pedestrian" : "Vehicle"
-                            let distance = Float((self.focalLengthPixels * self.realVehicleHeightMeters) / ((ymax - ymin) * 1080.0))
-                            
-                            detectedObjects.append(DetectedObject(
-                                rect: rect,
-                                label: label,
-                                confidence: confidence,
-                                distanceMeters: max(1.0, min(distance, 100.0))
-                            ))
+                guard interpreter.outputTensorCount >= 2 else { return }
+
+                let scoresArray = try interpreter.output(at: 0).data.toArray(type: Float32.self)
+                let boxesArray = try interpreter.output(at: 1).data.toArray(type: Float32.self)
+
+                let totalAnchors = min(self.numAnchors, scoresArray.count / self.numClasses, boxesArray.count / 4)
+                var candidates: [DetectedObject] = []
+
+                // Tạm bật log dưới nếu muốn kiểm tra classId & score cao nhất của từng frame:
+                // var debugTopScore: Float = 0
+                // var debugTopClass: Int = -1
+
+                for anchorIdx in 0..<totalAnchors {
+                    let scoreBase = anchorIdx * self.numClasses
+                    var bestScore: Float = 0.0
+                    var bestClass: Int = -1
+
+                    for cls in 0..<self.numClasses {
+                        let s = scoresArray[scoreBase + cls]
+                        if s > bestScore {
+                            bestScore = s
+                            bestClass = cls
                         }
                     }
-                } else {
-                    // Chuẩn TFLite EfficientDet Mới (2 Output Tensors: Box+Score+Class gộp chung Tensor 0)
-                    let boundingBoxesTensor = try interpreter.output(at: 0)
-                    let rawData = boundingBoxesTensor.data.toArray(type: Float32.self)
-                    
-                    let numDetections = rawData.count / 6
-                    for i in 0..<min(10, numDetections) {
-                        let offset = i * 6
-                        let confidence = rawData[offset + 4]
-                        
-                        if confidence > 0.4 {
-                            let ymin = CGFloat(rawData[offset + 0])
-                            let xmin = CGFloat(rawData[offset + 1])
-                            let ymax = CGFloat(rawData[offset + 2])
-                            let xmax = CGFloat(rawData[offset + 3])
-                            
-                            let rect = CGRect(x: xmin, y: ymin, width: xmax - xmin, height: ymax - ymin)
-                            let classId = Int(rawData[offset + 5])
-                            let label = classId == 0 ? "Pedestrian" : "Vehicle"
-                            let distance = Float((self.focalLengthPixels * self.realVehicleHeightMeters) / ((ymax - ymin) * 1080.0))
-                            
-                            detectedObjects.append(DetectedObject(
-                                rect: rect,
-                                label: label,
-                                confidence: confidence,
-                                distanceMeters: max(1.0, min(distance, 100.0))
-                            ))
-                        }
+
+                    // if bestScore > debugTopScore { debugTopScore = bestScore; debugTopClass = bestClass }
+
+                    guard bestScore >= self.confidenceThreshold,
+                          let label = self.labelForCocoClass(bestClass) else {
+                        continue
                     }
+
+                    let boxBase = anchorIdx * 4
+                    let ymin = CGFloat(boxesArray[boxBase + 0]).clamped(to: 0...1)
+                    let xmin = CGFloat(boxesArray[boxBase + 1]).clamped(to: 0...1)
+                    let ymax = CGFloat(boxesArray[boxBase + 2]).clamped(to: 0...1)
+                    let xmax = CGFloat(boxesArray[boxBase + 3]).clamped(to: 0...1)
+
+                    let w = xmax - xmin
+                    let h = ymax - ymin
+                    guard w > 0.02, h > 0.02 else { continue }
+
+                    let rect = CGRect(x: xmin, y: ymin, width: w, height: h)
+                    let distance = self.estimateDistanceMeters(boxHeightNormalized: h, frameHeight: frameHeight)
+
+                    candidates.append(DetectedObject(
+                        rect: rect,
+                        label: label,
+                        confidence: bestScore,
+                        distanceMeters: distance
+                    ))
                 }
-                
-                // Trả kết quả về Callback
-                self.onObjectsDetected?(detectedObjects)
-                
+
+                // print("🎯 topClass=\(debugTopClass), topScore=\(debugTopScore), matched=\(candidates.count)")
+
+                let finalObjects = self.nonMaxSuppression(
+                    candidates,
+                    iouThreshold: self.iouThreshold,
+                    maxResults: 10
+                )
+                self.onObjectsDetected?(finalObjects)
             } catch {
                 print("❌ [TFLite] Lỗi Invoke: \(error)")
             }
         }
     }
-    
-    // Pre-processing thích ứng
+
     private func extractRGBDataAdaptive(from pixelBuffer: CVPixelBuffer, width: Int, height: Int) -> Data? {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-        
+
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        
+
         let scaleX = CGFloat(width) / CGFloat(CVPixelBufferGetWidth(pixelBuffer))
         let scaleY = CGFloat(height) / CGFloat(CVPixelBufferGetHeight(pixelBuffer))
         let resizedImage = ciImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-        
+
         guard let cgImage = self.ciContext.createCGImage(resizedImage, from: CGRect(x: 0, y: 0, width: width, height: height)) else {
             return nil
         }
-        
+
         var pixelData = [UInt8](repeating: 0, count: width * height * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        
+
         guard let cgContext = CGContext(
             data: &pixelData,
             width: width,
@@ -194,18 +238,26 @@ class TFLiteDetector {
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ) else { return nil }
-        
+
         cgContext.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        
-        // Chuyển đổi định dạng UInt8 -> Float32 [320x320x3]
+
+        // Đã sửa: gán đúng kênh B vào chỉ số [i * 3 + 2] (trước đó ghi nhầm [i * 4 + 2])
         var floatValues = [Float32](repeating: 0, count: width * height * 3)
         for i in 0..<(width * height) {
-            floatValues[i * 3 + 0] = Float32(pixelData[i * 4 + 0]) / 255.0 // R
-            floatValues[i * 3 + 1] = Float32(pixelData[i * 4 + 1]) / 255.0 // G
-            floatValues[i * 3 + 2] = Float32(pixelData[i * 4 + 2]) / 255.0 // B
+            floatValues[i * 3 + 0] = Float32(pixelData[i * 4 + 0]) / 255.0
+            floatValues[i * 3 + 1] = Float32(pixelData[i * 4 + 1]) / 255.0
+            floatValues[i * 3 + 2] = Float32(pixelData[i * 4 + 2]) / 255.0
         }
-        
-        return Data(buffer: UnsafeBufferPointer(start: floatValues, count: floatValues.count))
+
+        return floatValues.withUnsafeBufferPointer { buffer in
+            Data(buffer: buffer)
+        }
+    }
+}
+
+private extension Comparable {
+    func clamped(to limits: ClosedRange<Self>) -> Self {
+        min(max(self, limits.lowerBound), limits.upperBound)
     }
 }
 

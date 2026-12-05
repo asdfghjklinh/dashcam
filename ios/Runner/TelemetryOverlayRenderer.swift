@@ -100,6 +100,7 @@ class TelemetryOverlayRenderer {
 
         if telemetry.showBoundingBox || telemetry.showDistance {
             for object in detectedObjects {
+                zLog("detectedObjects: '\(detectedObjects)'.")
                 let boxWidth = max(2.0, object.rect.size.width * wCG)
                 let boxHeight = max(2.0, object.rect.size.height * hCG)
                 let boxX = object.rect.origin.x * wCG
