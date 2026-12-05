@@ -16,6 +16,7 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		C317F8257EA8ECEE4C9DD928 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 660E92C94E650E21B43FD30B /* Pods_RunnerTests.framework */; };
+		EB79020D30C4065200084651 /* ZDebugLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB79020C30C4065200084651 /* ZDebugLogger.swift */; };
 		EBBDCAA5304AC2B900CD7955 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */; };
 		EBBDCAA7304AC35B00CD7955 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */; };
 		EBC95E9830489B5900437BC1 /* MetalVideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */; };
@@ -71,6 +72,7 @@
 		C07EA8EFBBD1BB697A433796 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		C40CE02FB277F2489924B461 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		DA81668076DACC6556780339 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		EB79020C30C4065200084651 /* ZDebugLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZDebugLogger.swift; sourceTree = "<group>"; };
 		EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNativeManager.swift; sourceTree = "<group>"; };
@@ -162,15 +164,16 @@
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
+				EB79020C30C4065200084651 /* ZDebugLogger.swift */,
 				97C147021CF9000F007C117D /* Info.plist */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */,
+				EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */,
 				EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */,
 				EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */,
 				EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */,
-				EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */,
 				EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */,
 				EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */,
 			);
@@ -429,6 +432,7 @@
 				EBE0EA4E304DCE9000A33E93 /* TFLiteDetector.swift in Sources */,
 				EBE0EA50304EAD0E00A33E93 /* TelemetryOverlayRenderer.swift in Sources */,
 				EBC95E9A30489B5900437BC1 /* CameraNativeManager.swift in Sources */,
+				EB79020D30C4065200084651 /* ZDebugLogger.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -511,6 +515,7 @@
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG_LOG_FILE;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 			};
@@ -643,6 +648,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG_LOG_FILE;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -695,6 +701,7 @@
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG_LOG_FILE;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				TARGETED_DEVICE_FAMILY = "1,2";

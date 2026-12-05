@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:dashcam/zdebug/debug_screen.dart';
+import '../../../../zdebug/debug_provider.dart';
 import '../../../settings/providers/provider_settings.dart';
 import '../services/thumbnail_service.dart';
 
@@ -317,95 +319,107 @@ class _WidgetVideoAlbumSheetState extends State<WidgetVideoAlbumSheet> {
           // - Danh sách cuộn theo chiều dọc từ trên xuống dưới theo mắt nhìn
           // - Kích thước thumbnail đồng nhất và tự động xuống hàng theo chiều rộng thực tế
           Expanded(
-            child: RotatedBox(
-              quarterTurns: widget.quarterTurns,
-              child: groupedVideos.isEmpty
-                  ? const Center(
-                child: Text(
-                  'Chưa có video hành trình',
-                  style: TextStyle(color: Colors.black38, fontSize: 13),
-                ),
-              )
-                  : LayoutBuilder(
-                builder: (context, constraints) {
-                  const double horizontalPadding = 12.0;
-                  final double usableWidth =
-                  (constraints.maxWidth - horizontalPadding * 2)
-                      .clamp(thumbSize, double.infinity);
+            child: Column(
+              children: [
+                Expanded(
+                  child: RotatedBox(
+                    quarterTurns: widget.quarterTurns,
+                    child: groupedVideos.isEmpty
+                        ? const Center(
+                      child: Text(
+                        'Chưa có video hành trình',
+                        style: TextStyle(color: Colors.black38, fontSize: 13),
+                      ),
+                    )
+                        : LayoutBuilder(
+                      builder: (context, constraints) {
+                        const double horizontalPadding = 12.0;
+                        final double usableWidth =
+                        (constraints.maxWidth - horizontalPadding * 2)
+                            .clamp(thumbSize, double.infinity);
 
-                  final int itemsPerRow = _calculateItemsPerRow(
-                    usableWidth: usableWidth,
-                    thumbSize: thumbSize,
-                    spacing: spacing,
-                  );
-
-                  return ListView.builder(
-                    scrollDirection: Axis.vertical,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: horizontalPadding,
-                      vertical: 4,
-                    ),
-                    itemCount: groupedVideos.entries.length,
-                    itemBuilder: (context, entryIndex) {
-                      final entry = groupedVideos.entries.elementAt(entryIndex);
-                      final filesInGroup = entry.value;
-
-                      final List<List<File>> rows = [];
-                      for (int i = 0; i < filesInGroup.length; i += itemsPerRow) {
-                        rows.add(
-                          filesInGroup.sublist(
-                            i,
-                            (i + itemsPerRow).clamp(0, filesInGroup.length),
-                          ),
+                        final int itemsPerRow = _calculateItemsPerRow(
+                          usableWidth: usableWidth,
+                          thumbSize: thumbSize,
+                          spacing: spacing,
                         );
-                      }
 
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            entry.key,
-                            style: const TextStyle(
-                              color: Colors.black87,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
+                        return ListView.builder(
+                          scrollDirection: Axis.vertical,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: horizontalPadding,
+                            vertical: 4,
                           ),
-                          const SizedBox(height: 6),
-                          ...rows.map((rowFiles) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: spacing),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  for (int i = 0; i < rowFiles.length; i++) ...[
-                                    if (i > 0) const SizedBox(width: spacing),
-                                    _WidgetVideoTile(
-                                      file: rowFiles[i],
-                                      size: thumbSize,
-                                      isSelectMode: _isSelectMode,
-                                      isSelected: _selectedPaths.contains(rowFiles[i].path),
-                                      onTap: () {
-                                        if (_isSelectMode) {
-                                          _toggleVideoSelection(rowFiles[i]);
-                                        } else {
-                                          widget.onVideoTap(rowFiles[i]);
-                                        }
-                                      },
+                          itemCount: groupedVideos.entries.length,
+                          itemBuilder: (context, entryIndex) {
+                            final entry = groupedVideos.entries.elementAt(entryIndex);
+                            final filesInGroup = entry.value;
+
+                            final List<List<File>> rows = [];
+                            for (int i = 0; i < filesInGroup.length; i += itemsPerRow) {
+                              rows.add(
+                                filesInGroup.sublist(
+                                  i,
+                                  (i + itemsPerRow).clamp(0, filesInGroup.length),
+                                ),
+                              );
+                            }
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  entry.key,
+                                  style: const TextStyle(
+                                    color: Colors.black87,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ...rows.map((rowFiles) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: spacing),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (int i = 0; i < rowFiles.length; i++) ...[
+                                          if (i > 0) const SizedBox(width: spacing),
+                                          _WidgetVideoTile(
+                                            file: rowFiles[i],
+                                            size: thumbSize,
+                                            isSelectMode: _isSelectMode,
+                                            isSelected: _selectedPaths.contains(rowFiles[i].path),
+                                            onTap: () {
+                                              if (_isSelectMode) {
+                                                _toggleVideoSelection(rowFiles[i]);
+                                              } else {
+                                                widget.onVideoTap(rowFiles[i]);
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ],
                                     ),
-                                  ],
-                                ],
-                              ),
+                                  );
+                                }),
+                                const SizedBox(height: 12),
+                              ],
                             );
-                          }),
-                          const SizedBox(height: 12),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                if (kDebugLogFile)
+                  const Flexible(
+                    child: SingleChildScrollView(
+                      child: ZDebugSection(maxHeight: 220),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
