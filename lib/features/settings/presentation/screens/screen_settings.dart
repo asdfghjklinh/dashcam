@@ -85,6 +85,20 @@ class ScreenSettings extends StatelessWidget {
                     _SectionCard(
                       title: 'Hỗ trợ lái xe ADAS',
                       children: [
+                        ListTile(
+                          title: const Text('Tần suất nhận diện AI'),
+                          subtitle: Text(
+                            '${settings.aiDetectionFrequency.label} • Mặc định tối ưu cho quay 3–4 giờ',
+                          ),
+                          trailing: WidgetRotatedDropdown<AiDetectionFrequencyOption>(
+                            value: settings.aiDetectionFrequency,
+                            items: AiDetectionFrequencyOption.values,
+                            labelBuilder: (opt) => opt.label,
+                            quarterTurns: quarterTurns,
+                            onChanged: settings.setAiDetectionFrequency,
+                          ),
+                        ),
+                        const Divider(height: 1),
                         SwitchListTile(
                           title: const Text('Nhận diện xe phía trước'),
                           subtitle: const Text('Phát hiện phương tiện cùng làn / phía trước'),

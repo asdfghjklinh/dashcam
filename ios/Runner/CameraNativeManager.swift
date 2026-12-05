@@ -6,7 +6,7 @@ import CoreLocation
 
 struct DashcamRuntimeSettings {
     var resolution: String = "1080p" // "720p", "1080p", "4k"
-    var screenOrientation: String = "auto" // "portrait", "landscape", "auto", "device"
+    var screenOrientation: String = "auto" // "portrait", "landscape", "auto"
     var appName: String = "Dashcam"
     var speedUnit: String = "kmh" // "kmh", "mph"
     var frontVehicleDetection: Bool = true
@@ -15,6 +15,7 @@ struct DashcamRuntimeSettings {
     var alertDistanceMeters: Double = 15.0
     var screenAlert: Bool = true
     var soundAlert: Bool = true
+    var aiDetectionFrequency: String = "very_low"
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -30,7 +31,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     
     private var detectedObjects: [DetectedObject] = []
     private var settings = DashcamRuntimeSettings()
-
+    
     // Cảm biến & Telemetry Data
     private let motionManager = CMMotionManager()
     private let locationManager = CLLocationManager()
@@ -39,13 +40,21 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var currentTelemetry = TelemetryData()
     
     private var timestampTimer: Timer?
-    private var recordingTimer: Timer?
-    private var recordingSeconds: Int = 0
     private var isRecording = false
     private var lastAlertTime: Date = .distantPast
-
+    private var frameCounter: Int = 0
+    
+    private lazy var dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale.autoupdatingCurrent
+        formatter.timeZone = TimeZone.autoupdatingCurrent
+        formatter.dateStyle = .short
+        formatter.timeStyle = .medium
+        return formatter
+    }()
+    
     var onSafetyAlert: ((Double, String, Bool, Bool) -> Void)?
-
+    
     init(textureRegistry: FlutterTextureRegistry) {
         self.textureRegistry = textureRegistry
         super.init()
@@ -60,13 +69,13 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         // 2. Kích hoạt cảm biến Hướng, GPS & Đồng hồ
         setupSensorsAndGPS()
     }
-
+    
     func applySettings(_ args: [String: Any]?) {
         guard let args = args else { return }
-
+        
         let oldResolution = settings.resolution
         let oldOrientation = settings.screenOrientation
-
+        
         if let res = args["videoResolution"] as? String {
             settings.resolution = res.lowercased()
         }
@@ -99,7 +108,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let sndAlert = args["soundAlert"] as? Bool {
             settings.soundAlert = sndAlert
         }
-
+        if let freq = args["aiDetectionFrequency"] as? String {
+            settings.aiDetectionFrequency = freq.lowercased()
+        }
+        
         currentTelemetry.appName = settings.appName
         currentTelemetry.speedUnit = settings.speedUnit
         currentTelemetry.showBoundingBox = settings.frontVehicleDetection
@@ -111,11 +123,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
 
         // Nếu đổi độ phân giải và camera đã khởi tạo -> cập nhật sessionPreset tương ứng
-        if oldResolution != settings.resolution && textureId != -1 {
-            updateSessionPreset(settings.resolution)
+        if textureId != -1 && oldResolution != settings.resolution {
+            updateSessionPreset(presetForResolution(settings.resolution))
         }
     }
-
+    
     private func presetForResolution(_ resolution: String) -> AVCaptureSession.Preset {
         switch resolution {
         case "720p":
@@ -126,7 +138,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             return .hd1920x1080
         }
     }
-
+    
     private func dimensionsForResolution(_ resolution: String) -> (width: Int, height: Int, bitrate: Int) {
         switch resolution {
         case "720p":
@@ -137,9 +149,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             return (1080, 1920, 6_000_000)
         }
     }
-
-    private func updateSessionPreset(_ resolution: String) {
-        let preset = presetForResolution(resolution)
+    
+    private func updateSessionPreset(_ preset: AVCaptureSession.Preset) {
         guard captureSession.canSetSessionPreset(preset) else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
@@ -151,7 +162,26 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             self.captureSession.commitConfiguration()
         }
     }
-
+    
+    private func shouldRunAIOnCurrentFrame() -> Bool {
+        frameCounter += 1
+        let idx = frameCounter
+        switch settings.aiDetectionFrequency {
+        case "very_low":
+            return idx % 12 == 0
+        case "low":
+            return idx % 5 == 0
+        case "medium":
+            return idx % 2 == 0
+        case "high":
+            return idx % 4 != 0
+        case "very_high":
+            return true
+        default:
+            return idx % 12 == 0
+        }
+    }
+    
     private func setupSensorsAndGPS() {
         if motionManager.isAccelerometerAvailable {
             motionManager.accelerometerUpdateInterval = 0.2
@@ -159,9 +189,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 guard let data = data, let self = self else { return }
                 let x = data.acceleration.x
                 let y = data.acceleration.y
-
+                
                 var newOrientation: AVCaptureVideoOrientation = self.currentDeviceOrientation
-
+                
                 if abs(x) > abs(y) {
                     if x < -0.3 {
                         newOrientation = .landscapeLeft
@@ -175,33 +205,30 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                         newOrientation = .portrait
                     }
                 }
-
+                
                 if newOrientation != self.currentDeviceOrientation {
                     self.currentDeviceOrientation = newOrientation
                 }
             }
         }
-
+        
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
-
+        
         updateTimestampString()
         timestampTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.updateTimestampString()
         }
     }
-
+    
     private func updateTimestampString() {
-        let formatter = DateFormatter()
-        formatter.locale = Locale.autoupdatingCurrent
-        formatter.timeZone = TimeZone.autoupdatingCurrent
-        formatter.dateStyle = .short
-        formatter.timeStyle = .medium
-        currentTelemetry.timestampString = formatter.string(from: Date())
+        dateFormatter.locale = Locale.autoupdatingCurrent
+        dateFormatter.timeZone = TimeZone.autoupdatingCurrent
+        currentTelemetry.timestampString = dateFormatter.string(from: Date())
     }
-
+    
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         let speedKmh = max(0.0, location.speed * 3.6)
@@ -209,7 +236,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         self.currentTelemetry.latitude = location.coordinate.latitude
         self.currentTelemetry.longitude = location.coordinate.longitude
     }
-
+    
     private func resolveLandscapeOrientation() -> AVCaptureVideoOrientation {
         switch currentDeviceOrientation {
         case .landscapeLeft, .landscapeRight:
@@ -228,79 +255,79 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if mode == "portrait" {
             return .portrait
         }
-
+        
         if isRecording, let locked = lockedRecordingOverlayOrientation {
             return locked
         }
-
+        
         if mode == "landscape" {
             return resolveLandscapeOrientation()
         }
 
         // "auto"
         switch currentDeviceOrientation {
-        case .landscapeLeft, .landscapeRight, .portrait:
+        case .landscapeLeft, .landscapeRight:
             return currentDeviceOrientation
-        case .portraitUpsideDown:
+        case .portrait, .portraitUpsideDown:
             return .portrait
         @unknown default:
             return .portrait
         }
     }
-
+    
     private func evaluateSafetyAlert(objects: [DetectedObject]) {
         guard settings.safetyDistanceAlert, settings.frontVehicleDetection else { return }
         let isMetric = settings.speedUnit != "mph"
         let unitLabel = isMetric ? "m" : "ft"
-
+        
         let closestMeters = objects
             .map { Double($0.distanceMeters) }
             .min()
-
+        
         guard let minDistMeters = closestMeters, minDistMeters <= settings.alertDistanceMeters else {
             return
         }
-
+        
         let now = Date()
         guard now.timeIntervalSince(lastAlertTime) >= 2.5 else { return }
         lastAlertTime = now
-
+        
         let displayDistance = isMetric ? minDistMeters : (minDistMeters * 3.28084)
         onSafetyAlert?(displayDistance, unitLabel, settings.screenAlert, settings.soundAlert)
     }
-
+    
     func initializeCamera(completion: @escaping (Int64?) -> Void) {
         self.captureSession.beginConfiguration()
         captureSession.sessionPreset = presetForResolution(settings.resolution)
-
+        
         guard let backCamera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
               let input = try? AVCaptureDeviceInput(device: backCamera) else {
             print("❌ [CameraNativeManager] Không tìm thấy Camera sau")
             completion(nil)
             return
         }
-
+        
         if captureSession.canAddInput(input) {
             captureSession.addInput(input)
         }
-
+        
         self.videoOutput.alwaysDiscardsLateVideoFrames = true
         self.videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
         self.videoOutput.setSampleBufferDelegate(self, queue: DispatchQueue(label: "camera.frame.queue", qos: .userInitiated))
-
+        
         if captureSession.canAddOutput(self.videoOutput) {
             captureSession.addOutput(self.videoOutput)
         }
-
+        
         if let connection = self.videoOutput.connection(with: .video) {
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = .portrait
             }
         }
-
+        
         self.captureSession.commitConfiguration()
         textureId = textureRegistry.register(self)
-
+        
         DispatchQueue.global(qos: .userInitiated).async {
             self.captureSession.startRunning()
             DispatchQueue.main.async {
@@ -313,10 +340,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func startRecording(filePath: String) -> Bool {
         let fileURL = URL(fileURLWithPath: filePath)
         let dims = dimensionsForResolution(settings.resolution)
-
+        
         let resolvedOrientation = resolveOverlayOrientation()
         lockedRecordingOverlayOrientation = resolvedOrientation
-
+        
         let success = videoEncoder.startRecording(
             outputURL: fileURL,
             orientation: resolvedOrientation,
@@ -324,28 +351,14 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             height: dims.height,
             bitrate: dims.bitrate
         )
-
+        
         if success {
             self.isRecording = true
-            self.currentTelemetry.isRecording = true
-            self.currentTelemetry.recordingDurationString = "00:00"
-            self.recordingSeconds = 0
-
-            DispatchQueue.main.async { [weak self] in
-                self?.recordingTimer?.invalidate()
-                self?.recordingTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                    guard let self = self else { return }
-                    self.recordingSeconds += 1
-                    let minutes = self.recordingSeconds / 60
-                    let seconds = self.recordingSeconds % 60
-                    self.currentTelemetry.recordingDurationString = String(format: "%02d:%02d", minutes, seconds)
-                }
-            }
             print("🎬 [CameraNativeManager] Bắt đầu ghi hình thành công: \(filePath)")
         } else {
             lockedRecordingOverlayOrientation = nil
         }
-
+        
         return success
     }
 
@@ -353,16 +366,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func stopRecording(completion: @escaping (Bool) -> Void) {
         self.isRecording = false
         self.lockedRecordingOverlayOrientation = nil
-
-        DispatchQueue.main.async { [weak self] in
-            self?.recordingTimer?.invalidate()
-            self?.recordingTimer = nil
-        }
-
-        self.currentTelemetry.isRecording = false
-        self.currentTelemetry.recordingDurationString = "00:00"
-        self.recordingSeconds = 0
-
+        
         videoEncoder.stopRecording { success in
             print(success ? "✅ [CameraNativeManager] Dừng ghi hình thành công" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
             completion(success)
@@ -376,7 +380,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         // 1. Nhận diện AI nếu bật nhận diện xe hoặc đo khoảng cách
         if settings.frontVehicleDetection || settings.distanceMeasurement {
-            visionDetector.processFrame(pixelBuffer: rawPixelBuffer)
+            if shouldRunAIOnCurrentFrame() {
+                visionDetector.processFrame(pixelBuffer: rawPixelBuffer)
+            }
         } else if !detectedObjects.isEmpty {
             detectedObjects = []
         }
@@ -391,7 +397,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             telemetry: self.currentTelemetry,
             orientation: overlayOrientation
         ) ?? rawPixelBuffer
-
+        
         self.currentPixelBuffer = renderedPixelBuffer
 
         // 4. Ghi hình bằng GPU Metal (Nếu đang Record)
@@ -402,15 +408,14 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         // 5. Cập nhật Flutter Preview
         textureRegistry.textureFrameAvailable(textureId)
     }
-
+    
     func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
         guard let pixelBuffer = currentPixelBuffer else { return nil }
         return Unmanaged.passRetained(pixelBuffer)
     }
-
+    
     func dispose() {
         timestampTimer?.invalidate()
-        recordingTimer?.invalidate()
         motionManager.stopAccelerometerUpdates()
         locationManager.stopUpdatingLocation()
         captureSession.stopRunning()

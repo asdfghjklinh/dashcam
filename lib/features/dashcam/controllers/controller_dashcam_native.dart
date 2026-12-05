@@ -27,6 +27,7 @@ class ControllerDashcamNative {
       'alertDistanceMeters': _resolveAlertDistanceMeters(settings),
       'screenAlert': settings.screenAlert,
       'soundAlert': settings.soundAlert,
+      'aiDetectionFrequency': settings.aiDetectionFrequency.key,
     };
   }
 

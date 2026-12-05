@@ -55,6 +55,27 @@ enum SpeedUnitOption {
   }
 }
 
+enum AiDetectionFrequencyOption {
+  veryLow('very_low', 'Rất thấp (5–10%)', 12),
+  low('low', 'Thấp (20–25%)', 5),
+  medium('medium', 'Trung bình (45–55%)', 2),
+  high('high', 'Cao (75%)', 4),
+  veryHigh('very_high', 'Rất cao (95–100%)', 1);
+
+  final String key;
+  final String label;
+  final int stride;
+
+  const AiDetectionFrequencyOption(this.key, this.label, this.stride);
+
+  static AiDetectionFrequencyOption fromKey(String? key) {
+    return AiDetectionFrequencyOption.values.firstWhere(
+          (e) => e.key == key,
+      orElse: () => AiDetectionFrequencyOption.veryLow,
+    );
+  }
+}
+
 class ProviderSettings extends ChangeNotifier {
   static const _kOrientation = 'setting_screen_orientation';
   static const _kResolution = 'setting_video_resolution';
@@ -66,6 +87,7 @@ class ProviderSettings extends ChangeNotifier {
   static const _kScreenAlert = 'setting_screen_alert';
   static const _kSoundAlert = 'setting_sound_alert';
   static const _kThumbnailSize = 'setting_thumbnail_size';
+  static const _kAiDetectionFrequency = 'setting_ai_detection_frequency';
 
   static const double minThumbnailSize = 20.0;
   static const double maxThumbnailSize = 180.0;
@@ -88,6 +110,7 @@ class ProviderSettings extends ChangeNotifier {
   bool _screenAlert = true;
   bool _soundAlert = true;
   double _thumbnailSize = defaultThumbnailSize;
+  AiDetectionFrequencyOption _aiDetectionFrequency = AiDetectionFrequencyOption.veryLow;
 
   AppScreenOrientation get screenOrientation => _screenOrientation;
   VideoResolutionOption get videoResolution => _videoResolution;
@@ -98,6 +121,7 @@ class ProviderSettings extends ChangeNotifier {
   bool get screenAlert => _screenAlert;
   bool get soundAlert => _soundAlert;
   double get thumbnailSize => _thumbnailSize;
+  AiDetectionFrequencyOption get aiDetectionFrequency => _aiDetectionFrequency;
 
   /// Hướng thô từ cảm biến: 0 = Dọc đúng, 1 = Ngang trái, 2 = Dọc ngược, 3 = Ngang phải
   int? detectRawQuarterTurns(AccelerometerEvent event) {
@@ -168,6 +192,8 @@ class ProviderSettings extends ChangeNotifier {
     _soundAlert = prefs.getBool(_kSoundAlert) ?? true;
     _thumbnailSize = (prefs.getDouble(_kThumbnailSize) ?? defaultThumbnailSize)
         .clamp(minThumbnailSize, maxThumbnailSize);
+    _aiDetectionFrequency =
+        AiDetectionFrequencyOption.fromKey(prefs.getString(_kAiDetectionFrequency));
 
     notifyListeners();
   }
@@ -268,6 +294,12 @@ class ProviderSettings extends ChangeNotifier {
     _thumbnailSize = size.clamp(minThumbnailSize, maxThumbnailSize);
     notifyListeners();
     await _prefs?.setDouble(_kThumbnailSize, _thumbnailSize);
+  }
+
+  Future<void> setAiDetectionFrequency(AiDetectionFrequencyOption value) async {
+    _aiDetectionFrequency = value;
+    notifyListeners();
+    await _prefs?.setString(_kAiDetectionFrequency, value.key);
   }
 }
 

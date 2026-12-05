@@ -1,18 +1,15 @@
 import CoreImage
 import CoreGraphics
 import UIKit
-import CoreMotion
 import AVFoundation
 
 struct TelemetryData {
-    var appName: String = "70mai"
+    var appName: String = "Dashcam"
     var timestampString: String = ""
     var speedKmh: Double = 0.0
     var speedUnit: String = "kmh" // "kmh" hoặc "mph"
     var latitude: Double = 0.0
     var longitude: Double = 0.0
-    var isRecording: Bool = false
-    var recordingDurationString: String = "00:00"
     var showBoundingBox: Bool = true
     var showDistance: Bool = true
 
@@ -28,11 +25,64 @@ struct TelemetryData {
 }
 
 class TelemetryOverlayRenderer {
-    private let context = CIContext(options: [.useSoftwareRenderer: false])
+    private let context = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
     private let fontName = "HelveticaNeue-Bold"
     private var pixelBufferPool: CVPixelBufferPool?
     private var cachedPoolWidth: Int = 0
     private var cachedPoolHeight: Int = 0
+
+    private var textCache: [String: CIImage] = [:]
+
+    private lazy var baseAttributes: [NSAttributedString.Key: Any] = {
+        let shadow = NSShadow()
+        shadow.shadowColor = UIColor.black.withAlphaComponent(0.9)
+        shadow.shadowOffset = CGSize(width: 2.0, height: 2.0)
+        shadow.shadowBlurRadius = 4.0
+        return [
+            .font: UIFont(name: fontName, size: 28.0) ?? UIFont.boldSystemFont(ofSize: 28.0),
+            .foregroundColor: UIColor.white,
+            .shadow: shadow
+        ]
+    }()
+
+    private lazy var distanceBadgeAttributes: [NSAttributedString.Key: Any] = {
+        let greenColor = UIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
+        return [
+            .font: UIFont(name: fontName, size: 22.0) ?? UIFont.boldSystemFont(ofSize: 22.0),
+            .foregroundColor: greenColor
+        ]
+    }()
+
+    private func cachedTextCIImage(key: String, text: String, attributes: [NSAttributedString.Key: Any]) -> CIImage? {
+        if let existing = textCache[key] {
+            return existing
+        }
+        if textCache.count > 96 {
+            textCache.removeAll(keepingCapacity: true)
+        }
+
+        let attr = NSAttributedString(string: text, attributes: attributes)
+        let strSize = attr.size()
+        let w = max(1, Int(ceil(strSize.width + 16)))
+        let h = max(1, Int(ceil(strSize.height + 12)))
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = false
+
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
+        let img = renderer.image { _ in
+            attr.draw(at: CGPoint(x: 8, y: 6))
+        }
+        guard let cgImg = img.cgImage else { return nil }
+
+        let rawCI = CIImage(cgImage: cgImg)
+        let normalizedCI = rawCI.transformed(
+            by: CGAffineTransform(translationX: -rawCI.extent.origin.x, y: -rawCI.extent.origin.y)
+        )
+        textCache[key] = normalizedCI
+        return normalizedCI
+    }
 
     func renderOverlay(
         on pixelBuffer: CVPixelBuffer,
@@ -40,89 +90,68 @@ class TelemetryOverlayRenderer {
         telemetry: TelemetryData,
         orientation: AVCaptureVideoOrientation
     ) -> CVPixelBuffer? {
-
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
-        let size = CGSize(width: width, height: height)
+        let wCG = CGFloat(width)
+        let hCG = CGFloat(height)
 
-        let rendererFormat = UIGraphicsImageRendererFormat()
-        rendererFormat.scale = 1.0
-        rendererFormat.opaque = false
+        var composite = CIImage(cvPixelBuffer: pixelBuffer)
+        let greenColor = CIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
 
-        let renderer = UIGraphicsImageRenderer(size: size, format: rendererFormat)
+        if telemetry.showBoundingBox || telemetry.showDistance {
+            for object in detectedObjects {
+                let boxWidth = max(2.0, object.rect.size.width * wCG)
+                let boxHeight = max(2.0, object.rect.size.height * hCG)
+                let boxX = object.rect.origin.x * wCG
+                let boxY = hCG - ((object.rect.origin.y + object.rect.size.height) * hCG)
 
-        let greenColor = UIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
-        let distanceBadgeAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont(name: fontName, size: 22.0) ?? UIFont.boldSystemFont(ofSize: 22.0),
-            .foregroundColor: greenColor
-        ]
-
-        let overlayImage = renderer.image { rendererContext in
-            let cgContext = rendererContext.cgContext
-
-            // 1. Vẽ khung xanh bao viền xung quanh xe phía trước & khoảng cách phía trên khung xanh
-            if telemetry.showBoundingBox || telemetry.showDistance {
-                for object in detectedObjects {
-                    let rect = CGRect(
-                        x: object.rect.origin.x * CGFloat(width),
-                        y: object.rect.origin.y * CGFloat(height),
-                        width: object.rect.size.width * CGFloat(width),
-                        height: object.rect.size.height * CGFloat(height)
-                    )
-
-                    if telemetry.showBoundingBox {
-                        cgContext.saveGState()
-                        cgContext.setLineWidth(4.0)
-                        cgContext.setStrokeColor(greenColor.cgColor)
-                        cgContext.addRect(rect)
-                        cgContext.strokePath()
-                        cgContext.restoreGState()
+                if telemetry.showBoundingBox {
+                    if let borderImg = makeBoxBorderCIImage(
+                        x: boxX,
+                        y: boxY,
+                        width: boxWidth,
+                        height: boxHeight,
+                        thickness: 4.0,
+                        color: greenColor
+                    ) {
+                        composite = borderImg.composited(over: composite)
                     }
+                }
 
-                    if telemetry.showDistance {
-                        let isMetric = telemetry.speedUnit != "mph"
-                        let distValue = isMetric
-                            ? Double(object.distanceMeters)
-                            : Double(object.distanceMeters) * 3.28084
-                        let unitSuffix = isMetric ? "m" : "ft"
-                        let distText = String(format: "%.1f %@", distValue, unitSuffix)
+                if telemetry.showDistance {
+                    let isMetric = telemetry.speedUnit != "mph"
+                    let distValue = isMetric
+                        ? Double(object.distanceMeters)
+                        : Double(object.distanceMeters) * 3.28084
+                    let unitSuffix = isMetric ? "m" : "ft"
+                    let distText = String(format: "%.1f %@", distValue, unitSuffix)
 
-                        let attrDist = NSAttributedString(string: distText, attributes: distanceBadgeAttributes)
-                        let textSize = attrDist.size()
-                        let badgeX = rect.origin.x
-                        let badgeY = max(8.0, rect.origin.y - textSize.height - 6.0)
-
-                        cgContext.saveGState()
-                        let bgRect = CGRect(
-                            x: badgeX - 4.0,
-                            y: badgeY - 2.0,
-                            width: textSize.width + 8.0,
-                            height: textSize.height + 4.0
+                    if let badgeImg = cachedTextCIImage(
+                        key: "dist_\(distText)",
+                        text: distText,
+                        attributes: distanceBadgeAttributes
+                    ) {
+                        let badgeX = max(8.0, min(boxX, wCG - badgeImg.extent.width - 8.0))
+                        let belowBoxY = boxY - badgeImg.extent.height - 6.0
+                        let badgeY = max(8.0, min(belowBoxY, hCG - badgeImg.extent.height - 8.0))
+                        let positionedBadge = badgeImg.transformed(
+                            by: CGAffineTransform(translationX: badgeX, y: badgeY)
                         )
-                        cgContext.setFillColor(UIColor.black.withAlphaComponent(0.65).cgColor)
-                        let bgPath = UIBezierPath(roundedRect: bgRect, cornerRadius: 4.0)
-                        cgContext.addPath(bgPath.cgPath)
-                        cgContext.fillPath()
-                        attrDist.draw(at: CGPoint(x: badgeX, y: badgeY))
-                        cgContext.restoreGState()
+                        composite = positionedBadge.composited(over: composite)
                     }
                 }
             }
-
-            // 2. Vẽ Text Telemetry theo hướng cài đặt / thời điểm bấm quay
-            drawTelemetryAndTimerText(
-                cgContext: cgContext,
-                size: size,
-                telemetry: telemetry,
-                orientation: orientation
-            )
         }
 
-        guard let overlayCGImage = overlayImage.cgImage else { return nil }
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        let overlayCIImage = CIImage(cgImage: overlayCGImage)
-
-        let combinedImage = overlayCIImage.composited(over: ciImage)
+        let textLayers = buildCornerTextLayers(
+            telemetry: telemetry,
+            orientation: orientation,
+            bufferWidth: wCG,
+            bufferHeight: hCG
+        )
+        for layer in textLayers {
+            composite = layer.composited(over: composite)
+        }
 
         if pixelBufferPool == nil || cachedPoolWidth != width || cachedPoolHeight != height {
             pixelBufferPool = makePixelBufferPool(width: width, height: height)
@@ -131,111 +160,155 @@ class TelemetryOverlayRenderer {
         }
 
         guard let pool = pixelBufferPool else { return nil }
+
         var outputPixelBuffer: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &outputPixelBuffer)
-
-        if let outputBuffer = outputPixelBuffer {
-            context.render(combinedImage, to: outputBuffer)
-            return outputBuffer
+        let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outputPixelBuffer)
+        guard status == kCVReturnSuccess, let outputBuffer = outputPixelBuffer else {
+            return nil
         }
-        return nil
+
+        context.render(composite, to: outputBuffer)
+        return outputBuffer
     }
 
-    private func drawTelemetryAndTimerText(
-        cgContext: CGContext,
-        size: CGSize,
-        telemetry: TelemetryData,
-        orientation: AVCaptureVideoOrientation
-    ) {
-        let width = size.width
-        let height = size.height
-        let fontSize: CGFloat = 28.0
-
-        let textShadow = NSShadow()
-        textShadow.shadowColor = UIColor.black.withAlphaComponent(0.9)
-        textShadow.shadowOffset = CGSize(width: 2.0, height: 2.0)
-        textShadow.shadowBlurRadius = 4.0
-
-        let baseAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont(name: fontName, size: fontSize) ?? UIFont.systemFont(ofSize: fontSize, weight: .bold),
-            .foregroundColor: UIColor.white,
-            .shadow: textShadow
-        ]
-
-        cgContext.saveGState()
-
-        // 🟢 ĐÃ SỬA: Đảo lại góc quay để Text vẽ đúng chiều xuôi trên Preview
-        switch orientation {
-        case .landscapeLeft:
-            cgContext.translateBy(x: width, y: 0)
-            cgContext.rotate(by: .pi / 2)
-            drawLandscapeBottomText(width: height, height: width, telemetry: telemetry, attributes: baseAttributes)
-
-        case .landscapeRight:
-            cgContext.translateBy(x: 0, y: height)
-            cgContext.rotate(by: -.pi / 2)
-            drawLandscapeBottomText(width: height, height: width, telemetry: telemetry, attributes: baseAttributes)
-
-        default: // Portrait: luôn ở dưới cùng bên trái
-            drawPortraitBottomLeftText(width: width, height: height, telemetry: telemetry, attributes: baseAttributes)
-        }
-
-        cgContext.restoreGState()
+    private enum Corner {
+        case topLeft
+        case topRight
+        case bottomLeft
+        case bottomRight
     }
 
-    private func drawLandscapeBottomText(
-        width: CGFloat,
-        height: CGFloat,
+    private func buildCornerTextLayers(
         telemetry: TelemetryData,
-        attributes: [NSAttributedString.Key: Any]
-    ) {
-        let marginBottom: CGFloat = 40.0
-        let lineHeight: CGFloat = 36.0
-        let bottomY = height - marginBottom - lineHeight
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: CGFloat,
+        bufferHeight: CGFloat
+    ) -> [CIImage] {
+        let isLandscape = (orientation == .landscapeLeft || orientation == .landscapeRight)
+        let viewWidth = isLandscape ? bufferHeight : bufferWidth
+        let viewHeight = isLandscape ? bufferWidth : bufferHeight
 
-        if telemetry.isRecording {
-            let attrTimer = NSAttributedString(string: telemetry.recordingDurationString, attributes: attributes)
-            attrTimer.draw(in: CGRect(x: 50.0, y: 50.0, width: 300.0, height: lineHeight))
-        }
-
-        let leftText = "\(telemetry.appName)  \(telemetry.timestampString)"
-        let attrLeft = NSAttributedString(string: leftText, attributes: attributes)
-        attrLeft.draw(in: CGRect(x: 50.0, y: bottomY, width: 520.0, height: lineHeight))
-
-        let attrSpeed = NSAttributedString(string: telemetry.formattedSpeed, attributes: attributes)
-        attrSpeed.draw(in: CGRect(x: (width - 180.0) / 2.0, y: bottomY, width: 180.0, height: lineHeight))
-
+        let marginX: CGFloat = 36.0
+        let marginY: CGFloat = 32.0
         let gpsText = formatGPS(lat: telemetry.latitude, lon: telemetry.longitude)
-        let attrGPS = NSAttributedString(string: gpsText, attributes: attributes)
-        attrGPS.draw(in: CGRect(x: width - 50.0 - 420.0, y: bottomY, width: 420.0, height: lineHeight))
-    }
 
-    private func drawPortraitBottomLeftText(
-        width: CGFloat,
-        height: CGFloat,
-        telemetry: TelemetryData,
-        attributes: [NSAttributedString.Key: Any]
-    ) {
-        let marginBottom: CGFloat = 40.0
-        let lineHeight: CGFloat = 36.0
-
-        if telemetry.isRecording {
-            let attrTimer = NSAttributedString(string: telemetry.recordingDurationString, attributes: attributes)
-            attrTimer.draw(in: CGRect(x: 40.0, y: 50.0, width: 300.0, height: lineHeight))
-        }
-
-        let lines = [
-            formatGPS(lat: telemetry.latitude, lon: telemetry.longitude),
-            telemetry.timestampString,
-            telemetry.formattedSpeed,
-            telemetry.appName
+        // Trên-trái: Ngày giờ | Trên-phải: Toạ độ
+        // Dưới-trái: Tên app   | Dưới-phải: Vận tốc
+        let items: [(key: String, text: String, corner: Corner)] = [
+            ("ts_\(telemetry.timestampString)", telemetry.timestampString, .topLeft),
+            ("gps_\(gpsText)", gpsText, .topRight),
+            ("app_\(telemetry.appName)", telemetry.appName, .bottomLeft),
+            ("spd_\(telemetry.formattedSpeed)", telemetry.formattedSpeed, .bottomRight)
         ]
 
-        for (index, lineText) in lines.enumerated() {
-            let currentY = height - marginBottom - (CGFloat(index + 1) * lineHeight)
-            let attrText = NSAttributedString(string: lineText, attributes: attributes)
-            attrText.draw(in: CGRect(x: 40.0, y: currentY, width: width - 80.0, height: lineHeight))
+        var layers: [CIImage] = []
+
+        for item in items {
+            guard let badge = cachedTextCIImage(
+                key: item.key,
+                text: item.text,
+                attributes: baseAttributes
+            ) else { continue }
+
+            let bw = badge.extent.width
+            let bh = badge.extent.height
+
+            let vxLeft: CGFloat
+            let vyTop: CGFloat
+
+            switch item.corner {
+            case .topLeft:
+                vxLeft = marginX
+                vyTop = marginY
+            case .topRight:
+                vxLeft = viewWidth - bw - marginX
+                vyTop = marginY
+            case .bottomLeft:
+                vxLeft = marginX
+                vyTop = viewHeight - bh - marginY
+            case .bottomRight:
+                vxLeft = viewWidth - bw - marginX
+                vyTop = viewHeight - bh - marginY
+            }
+
+            let alignedVyTop = isLandscape ? (viewHeight - vyTop - bh) : vyTop
+
+            if let placed = placeBadgeOnBuffer(
+                badge: badge,
+                vxLeft: vxLeft,
+                vyTop: alignedVyTop,
+                orientation: orientation,
+                bufferWidth: bufferWidth,
+                bufferHeight: bufferHeight
+            ) {
+                layers.append(placed)
+            }
         }
+
+        return layers
+    }
+
+    /// Đặt badge (kích thước bw x bh, origin (0,0)) vào buffer (bufferWidth x bufferHeight, gốc dưới-trái).
+    private func placeBadgeOnBuffer(
+        badge: CIImage,
+        vxLeft: CGFloat,
+        vyTop: CGFloat,
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: CGFloat,
+        bufferHeight: CGFloat
+    ) -> CIImage? {
+        let bw = badge.extent.width
+        let bh = badge.extent.height
+
+        switch orientation {
+        case .landscapeRight:
+            let rotated = badge
+                .transformed(by: CGAffineTransform(rotationAngle: .pi / 2))
+                .transformed(by: CGAffineTransform(translationX: bh, y: 0))
+
+            let cx = bufferWidth - vyTop - bh
+            let cy = vxLeft
+            return rotated.transformed(by: CGAffineTransform(translationX: cx, y: cy))
+
+        case .landscapeLeft:
+            let rotated = badge
+                .transformed(by: CGAffineTransform(rotationAngle: -.pi / 2))
+                .transformed(by: CGAffineTransform(translationX: 0, y: bw))
+
+            let cx = vyTop
+            let cy = bufferHeight - vxLeft - bw
+            return rotated.transformed(by: CGAffineTransform(translationX: cx, y: cy))
+
+        case .portrait, .portraitUpsideDown:
+            let cx = vxLeft
+            let cy = bufferHeight - vyTop - bh
+            return badge.transformed(by: CGAffineTransform(translationX: cx, y: cy))
+
+        @unknown default:
+            let cx = vxLeft
+            let cy = bufferHeight - vyTop - bh
+            return badge.transformed(by: CGAffineTransform(translationX: cx, y: cy))
+        }
+    }
+
+    private func makeBoxBorderCIImage(
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        height: CGFloat,
+        thickness: CGFloat,
+        color: CIColor
+    ) -> CIImage? {
+        let solid = CIImage(color: color).cropped(to: CGRect(x: x, y: y, width: width, height: height))
+        let innerRect = CGRect(
+            x: x + thickness,
+            y: y + thickness,
+            width: max(0, width - thickness * 2),
+            height: max(0, height - thickness * 2)
+        )
+        guard innerRect.width > 0, innerRect.height > 0 else { return solid }
+        let transparent = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: innerRect)
+        return transparent.composited(over: solid)
     }
 
     private func formatGPS(lat: Double, lon: Double) -> String {
