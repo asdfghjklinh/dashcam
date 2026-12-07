@@ -22,8 +22,12 @@ enum AppScreenOrientation {
 }
 
 enum VideoResolutionOption {
+  p360('360p', '360p SD'),
+  p480('480p', '480p SD'),
+  p540('540p', '540p qHD'),
   p720('720p', '720p HD'),
   p1080('1080p', '1080p Full HD'),
+  p1440('1440p', '2K QHD'),
   p4k('4k', '4K Ultra HD');
 
   final String key;
@@ -33,7 +37,7 @@ enum VideoResolutionOption {
   static VideoResolutionOption fromKey(String? key) {
     return VideoResolutionOption.values.firstWhere(
           (e) => e.key == key,
-      orElse: () => VideoResolutionOption.p1080,
+      orElse: () => VideoResolutionOption.p720,
     );
   }
 }

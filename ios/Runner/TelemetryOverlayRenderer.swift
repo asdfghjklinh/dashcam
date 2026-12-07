@@ -7,7 +7,7 @@ struct TelemetryData {
     var appName: String = "Dashcam"
     var timestampString: String = ""
     var speedKmh: Double = 0.0
-    var speedUnit: String = "kmh" // "kmh" hoặc "mph"
+    var speedUnit: String = "kmh"
     var latitude: Double = 0.0
     var longitude: Double = 0.0
     var showBoundingBox: Bool = true
@@ -100,18 +100,21 @@ class TelemetryOverlayRenderer {
 
         if telemetry.showBoundingBox || telemetry.showDistance {
             for object in detectedObjects {
-                zLog("detectedObjects: '\(detectedObjects)'.")
-                let boxWidth = max(2.0, object.rect.size.width * wCG)
-                let boxHeight = max(2.0, object.rect.size.height * hCG)
-                let boxX = object.rect.origin.x * wCG
-                let boxY = hCG - ((object.rect.origin.y + object.rect.size.height) * hCG)
+                let bufferBox = mapNormalizedRectToBuffer(
+                    normRect: object.rect,
+                    orientation: orientation,
+                    bufferWidth: wCG,
+                    bufferHeight: hCG
+                )
+
+                guard bufferBox.width > 4.0, bufferBox.height > 4.0 else { continue }
 
                 if telemetry.showBoundingBox {
                     if let borderImg = makeBoxBorderCIImage(
-                        x: boxX,
-                        y: boxY,
-                        width: boxWidth,
-                        height: boxHeight,
+                        x: bufferBox.origin.x,
+                        y: bufferBox.origin.y,
+                        width: bufferBox.width,
+                        height: bufferBox.height,
                         thickness: 4.0,
                         color: greenColor
                     ) {
@@ -132,8 +135,8 @@ class TelemetryOverlayRenderer {
                         text: distText,
                         attributes: distanceBadgeAttributes
                     ) {
-                        let badgeX = max(8.0, min(boxX, wCG - badgeImg.extent.width - 8.0))
-                        let belowBoxY = boxY - badgeImg.extent.height - 6.0
+                        let badgeX = max(8.0, min(bufferBox.origin.x, wCG - badgeImg.extent.width - 8.0))
+                        let belowBoxY = bufferBox.origin.y - badgeImg.extent.height - 6.0
                         let badgeY = max(8.0, min(belowBoxY, hCG - badgeImg.extent.height - 8.0))
                         let positionedBadge = badgeImg.transformed(
                             by: CGAffineTransform(translationX: badgeX, y: badgeY)
@@ -172,6 +175,73 @@ class TelemetryOverlayRenderer {
         return outputBuffer
     }
 
+    // Chuyển rect chuẩn hóa [0..1] (hệ tọa độ ảnh đã xoay theo orientation, gốc trên-trái, y xuống dưới)
+    // về tọa độ buffer (gốc dưới-trái, y hướng lên)
+    private func mapNormalizedRectToBuffer(
+        normRect: CGRect,
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: CGFloat,
+        bufferHeight: CGFloat
+    ) -> CGRect {
+        let x0 = normRect.origin.x
+        let y0 = normRect.origin.y
+        let w0 = normRect.size.width
+        let h0 = normRect.size.height
+
+        switch orientation {
+        case .landscapeRight:
+            let bx = (1.0 - (y0 + h0)) * bufferWidth
+            let by = x0 * bufferHeight
+            let bw = h0 * bufferWidth
+            let bh = w0 * bufferHeight
+            return CGRect(x: bx, y: by, width: bw, height: bh)
+
+        case .landscapeLeft:
+            let bx = y0 * bufferWidth
+            let by = (1.0 - (x0 + w0)) * bufferHeight
+            let bw = h0 * bufferWidth
+            let bh = w0 * bufferHeight
+            return CGRect(x: bx, y: by, width: bw, height: bh)
+
+        case .portrait, .portraitUpsideDown:
+            let bx = x0 * bufferWidth
+            let by = (1.0 - (y0 + h0)) * bufferHeight
+            let bw = w0 * bufferWidth
+            let bh = h0 * bufferHeight
+            return CGRect(x: bx, y: by, width: bw, height: bh)
+
+        @unknown default:
+            let bx = x0 * bufferWidth
+            let by = (1.0 - (y0 + h0)) * bufferHeight
+            let bw = w0 * bufferWidth
+            let bh = h0 * bufferHeight
+            return CGRect(x: bx, y: by, width: bw, height: bh)
+        }
+    }
+
+    private func makeBoxBorderCIImage(
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        height: CGFloat,
+        thickness: CGFloat,
+        color: CIColor
+    ) -> CIImage? {
+        let t = min(thickness, width * 0.5, height * 0.5)
+        guard t > 0 else { return nil }
+
+        let base = CIImage(color: color)
+        let bottom = base.cropped(to: CGRect(x: x, y: y, width: width, height: t))
+        let top = base.cropped(to: CGRect(x: x, y: y + height - t, width: width, height: t))
+        let left = base.cropped(to: CGRect(x: x, y: y + t, width: t, height: max(0, height - 2 * t)))
+        let right = base.cropped(to: CGRect(x: x + width - t, y: y + t, width: t, height: max(0, height - 2 * t)))
+
+        return top
+            .composited(over: bottom)
+            .composited(over: left)
+            .composited(over: right)
+    }
+
     private enum Corner {
         case topLeft
         case topRight
@@ -193,8 +263,6 @@ class TelemetryOverlayRenderer {
         let marginY: CGFloat = 32.0
         let gpsText = formatGPS(lat: telemetry.latitude, lon: telemetry.longitude)
 
-        // Trên-trái: Ngày giờ | Trên-phải: Toạ độ
-        // Dưới-trái: Tên app   | Dưới-phải: Vận tốc
         let items: [(key: String, text: String, corner: Corner)] = [
             ("ts_\(telemetry.timestampString)", telemetry.timestampString, .topLeft),
             ("gps_\(gpsText)", gpsText, .topRight),
@@ -249,7 +317,6 @@ class TelemetryOverlayRenderer {
         return layers
     }
 
-    /// Đặt badge (kích thước bw x bh, origin (0,0)) vào buffer (bufferWidth x bufferHeight, gốc dưới-trái).
     private func placeBadgeOnBuffer(
         badge: CIImage,
         vxLeft: CGFloat,
@@ -290,26 +357,6 @@ class TelemetryOverlayRenderer {
             let cy = bufferHeight - vyTop - bh
             return badge.transformed(by: CGAffineTransform(translationX: cx, y: cy))
         }
-    }
-
-    private func makeBoxBorderCIImage(
-        x: CGFloat,
-        y: CGFloat,
-        width: CGFloat,
-        height: CGFloat,
-        thickness: CGFloat,
-        color: CIColor
-    ) -> CIImage? {
-        let solid = CIImage(color: color).cropped(to: CGRect(x: x, y: y, width: width, height: height))
-        let innerRect = CGRect(
-            x: x + thickness,
-            y: y + thickness,
-            width: max(0, width - thickness * 2),
-            height: max(0, height - thickness * 2)
-        )
-        guard innerRect.width > 0, innerRect.height > 0 else { return solid }
-        let transparent = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: innerRect)
-        return transparent.composited(over: solid)
     }
 
     private func formatGPS(lat: Double, lon: Double) -> String {

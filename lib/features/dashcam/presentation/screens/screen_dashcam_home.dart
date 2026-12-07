@@ -175,7 +175,9 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
               onVideosChanged: _loadRecordedVideos,
             ),
           ),
-          const WidgetBannerAd(),
+          // TODO: Thêm admob banner sau
+          // const WidgetBannerAd(),
+          // TODO: Thêm admob banner sau
         ],
       ),
     );

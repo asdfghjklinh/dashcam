@@ -19,7 +19,7 @@ android {
         applicationId = "com.app.dashcam"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 28)
         targetSdk = flutter.targetSdkVersion
         println("===> LINH_DEBUG flutter.minSdkVersion = ${flutter.minSdkVersion}")
         println("===> LINH_DEBUG flutter.targetSdkVersion = ${flutter.targetSdkVersion}")

@@ -4,15 +4,17 @@ import Flutter
 import CoreMotion
 import CoreLocation
 
+// resolution: "360p", "480p", "540p", "720p", "1080p", "1440p", "4k"
+// speedUnit: "kmh", "mph"
 struct DashcamRuntimeSettings {
-    var resolution: String = "1080p" // "720p", "1080p", "4k"
-    var screenOrientation: String = "auto" // "portrait", "landscape", "auto"
+    var resolution: String = "720p"
+    var screenOrientation: String = "auto"
     var appName: String = "Dashcam"
-    var speedUnit: String = "kmh" // "kmh", "mph"
+    var speedUnit: String = "kmh"
     var frontVehicleDetection: Bool = true
     var distanceMeasurement: Bool = true
     var safetyDistanceAlert: Bool = true
-    var alertDistanceMeters: Double = 15.0
+    var alertDistanceMeters: Double = 35.0
     var screenAlert: Bool = true
     var soundAlert: Bool = true
     var aiDetectionFrequency: String = "very_low"
@@ -130,23 +132,41 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     
     private func presetForResolution(_ resolution: String) -> AVCaptureSession.Preset {
         switch resolution {
+        case "360p", "480p":
+            return captureSession.canSetSessionPreset(.vga640x480) ? .vga640x480 : .hd1280x720
+        case "540p":
+            return captureSession.canSetSessionPreset(.iFrame960x540) ? .iFrame960x540 : .hd1280x720
+        case "1080p":
+            return captureSession.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .hd1280x720
+        case "1440p", "4k":
+            return captureSession.canSetSessionPreset(.hd4K3840x2160)
+            ? .hd4K3840x2160
+            : (captureSession.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .hd1280x720)
         case "720p":
-            return .hd1280x720
-        case "4k":
-            return captureSession.canSetSessionPreset(.hd4K3840x2160) ? .hd4K3840x2160 : .hd1920x1080
+            fallthrough
         default:
-            return .hd1920x1080
+            return captureSession.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .medium
         }
     }
     
     private func dimensionsForResolution(_ resolution: String) -> (width: Int, height: Int, bitrate: Int) {
         switch resolution {
-        case "720p":
-            return (720, 1280, 3_500_000)
+        case "360p":
+            return (360, 640, 1_200_000)
+        case "480p":
+            return (480, 854, 2_000_000)
+        case "540p":
+            return (540, 960, 2_500_000)
+        case "1080p":
+            return (1080, 1920, 6_000_000)
+        case "1440p":
+            return (1440, 2560, 10_000_000)
         case "4k":
             return (2160, 3840, 18_000_000)
+        case "720p":
+            fallthrough
         default:
-            return (1080, 1920, 6_000_000)
+            return (720, 1280, 3_500_000)
         }
     }
     
@@ -275,16 +295,50 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
     
+    /// Tính khoảng cách an toàn tối thiểu (mét) theo vận tốc hiện tại (km/h)
+    private func requiredSafeDistanceMeters(forSpeedKmh speed: Double) -> Double {
+        if speed <= 60.0 {
+            return 35.0
+        } else if speed <= 80.0 {
+            return 55.0
+        } else if speed <= 100.0 {
+            return 70.0
+        } else {
+            // 100 < V <= 120 km/h (và cao hơn)
+            return 100.0
+        }
+    }
+    
     private func evaluateSafetyAlert(objects: [DetectedObject]) {
-        guard settings.safetyDistanceAlert, settings.frontVehicleDetection else { return }
-        let isMetric = settings.speedUnit != "mph"
-        let unitLabel = isMetric ? "m" : "ft"
+        guard settings.frontVehicleDetection else {
+            self.detectedObjects = []
+            return
+        }
         
-        let closestMeters = objects
-            .map { Double($0.distanceMeters) }
-            .min()
+        let currentSpeedKmh = currentTelemetry.speedKmh
+        // Lấy ngưỡng cao hơn giữa ngưỡng tự động theo tốc độ và ngưỡng người dùng cài đặt (nếu muốn)
+        // Hoặc dùng trực tiếp ngưỡng theo tốc độ như dưới đây:
+        let thresholdMeters = requiredSafeDistanceMeters(forSpeedKmh: currentSpeedKmh)
         
-        guard let minDistMeters = closestMeters, minDistMeters <= settings.alertDistanceMeters else {
+        var minDangerDistanceMeters: Double?
+        
+        // Cập nhật trạng thái nguy hiểm (isDanger) cho từng xe để đổi màu khung viền sang Đỏ
+        self.detectedObjects = objects.map { obj in
+            var updated = obj
+            let dist = Double(obj.distanceMeters)
+            if dist < thresholdMeters {
+                updated.isDanger = true
+                if minDangerDistanceMeters == nil || dist < minDangerDistanceMeters! {
+                    minDangerDistanceMeters = dist
+                }
+            }
+            return updated
+        }
+        
+        // Chỉ phát cảnh báo âm thanh/màn hình khi bật cảnh báo và xe đang di chuyển (> 5 km/h)
+        guard settings.safetyDistanceAlert,
+              currentSpeedKmh > 5.0,
+              let closestDangerMeters = minDangerDistanceMeters else {
             return
         }
         
@@ -292,7 +346,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard now.timeIntervalSince(lastAlertTime) >= 2.5 else { return }
         lastAlertTime = now
         
-        let displayDistance = isMetric ? minDistMeters : (minDistMeters * 3.28084)
+        let isMetric = settings.speedUnit != "mph"
+        let unitLabel = isMetric ? "m" : "ft"
+        let displayDistance = isMetric ? closestDangerMeters : (closestDangerMeters * 3.28084)
+        
         onSafetyAlert?(displayDistance, unitLabel, settings.screenAlert, settings.soundAlert)
     }
     
@@ -378,19 +435,18 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard let rawPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timeStamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
-        // 1. Nhận diện AI nếu bật nhận diện xe hoặc đo khoảng cách
+        // 1. Xác định hướng vẽ text overlay
+        let overlayOrientation = resolveOverlayOrientation()
+        
         if settings.frontVehicleDetection || settings.distanceMeasurement {
             if shouldRunAIOnCurrentFrame() {
-                visionDetector.processFrame(pixelBuffer: rawPixelBuffer)
+                visionDetector.processFrame(pixelBuffer: rawPixelBuffer, orientation: overlayOrientation)
             }
         } else if !detectedObjects.isEmpty {
             detectedObjects = []
         }
 
-        // 2. Xác định hướng vẽ text overlay
-        let overlayOrientation = resolveOverlayOrientation()
-
-        // 3. Render Overlay bằng GPU
+        // 2. Render Overlay bằng GPU
         let renderedPixelBuffer = overlayRenderer.renderOverlay(
             on: rawPixelBuffer,
             detectedObjects: self.detectedObjects,
@@ -400,12 +456,12 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         
         self.currentPixelBuffer = renderedPixelBuffer
 
-        // 4. Ghi hình bằng GPU Metal (Nếu đang Record)
+        // 3. Ghi hình bằng GPU Metal (Nếu đang Record)
         if isRecording {
             videoEncoder.encodeFrame(pixelBuffer: renderedPixelBuffer, timeStamp: timeStamp)
         }
 
-        // 5. Cập nhật Flutter Preview
+        // 4. Cập nhật Flutter Preview
         textureRegistry.textureFrameAvailable(textureId)
     }
     
