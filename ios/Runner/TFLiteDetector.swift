@@ -29,6 +29,9 @@ class TFLiteDetector {
     private let numClasses = 90
     private let confidenceThreshold: Float = 0.32
     private let iouThreshold: Float = 0.40
+    
+    // Điều chỉnh độ chi tiết khoảng cách: 1.0 (từng 1m), 2.0 (từng 2m), 5.0 (từng 5m)
+    private let distanceStepMeters: Float = 0.5
 
     // Hiệu chuẩn tiêu cự thực tế cho camera iPhone góc rộng (1x)
     // Bạn có thể tinh chỉnh hệ số này (thường từ 750 - 950) theo thực tế đo trên đường
@@ -193,6 +196,13 @@ class TFLiteDetector {
         guard rawDistance.isFinite, !rawDistance.isNaN else { return 50.0 }
         return Float(max(1.0, min(rawDistance, 150.0)))
     }
+    
+    /// Làm tròn khoảng cách theo bước nhảy (ví dụ: 1.0, 2.0, 5.0 mét)
+    /// Ví dụ step = 2.0: 49.3 -> 50.0, 47.6 -> 48.0, 51.4 -> 52.0
+    private func quantizeDistance(_ meters: Float, stepMeters: Float = 2.0) -> Float {
+        guard stepMeters > 0, meters.isFinite else { return meters }
+        return (meters / stepMeters).rounded() * stepMeters
+    }
 
     private func iou(_ a: CGRect, _ b: CGRect) -> Float {
         let inter = a.intersection(b)
@@ -308,8 +318,9 @@ class TFLiteDetector {
 
                     // Lọc xe ngược chiều và xe ngoài làn đường cao tốc
                     if !self.isInSameDirectionLaneROI(rect: rect) { continue }
-
-                    let distance = self.estimateDistanceMeters(boxHeightNormalized: h, label: label)
+                    
+                    let rawDistance = self.estimateDistanceMeters(boxHeightNormalized: h, label: label)
+                    let distance = self.quantizeDistance(rawDistance, stepMeters: self.distanceStepMeters)
 
                     // Bỏ qua các xe ở quá xa (> 115m)
                     guard distance <= self.maxTrackingDistanceMeters else { continue }

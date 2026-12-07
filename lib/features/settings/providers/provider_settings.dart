@@ -80,6 +80,22 @@ enum AiDetectionFrequencyOption {
   }
 }
 
+enum RoadTypeOption {
+  street('street', 'Đường phố'),
+  highway('highway', 'Cao tốc');
+
+  final String key;
+  final String label;
+  const RoadTypeOption(this.key, this.label);
+
+  static RoadTypeOption fromKey(String? key) {
+    return RoadTypeOption.values.firstWhere(
+          (e) => e.key == key,
+      orElse: () => RoadTypeOption.street,
+    );
+  }
+}
+
 class ProviderSettings extends ChangeNotifier {
   static const _kOrientation = 'setting_screen_orientation';
   static const _kResolution = 'setting_video_resolution';
@@ -92,6 +108,7 @@ class ProviderSettings extends ChangeNotifier {
   static const _kSoundAlert = 'setting_sound_alert';
   static const _kThumbnailSize = 'setting_thumbnail_size';
   static const _kAiDetectionFrequency = 'setting_ai_detection_frequency';
+  static const _kRoadType = 'setting_road_type';
 
   static const double minThumbnailSize = 20.0;
   static const double maxThumbnailSize = 180.0;
@@ -115,6 +132,7 @@ class ProviderSettings extends ChangeNotifier {
   bool _soundAlert = true;
   double _thumbnailSize = defaultThumbnailSize;
   AiDetectionFrequencyOption _aiDetectionFrequency = AiDetectionFrequencyOption.veryLow;
+  RoadTypeOption _roadType = RoadTypeOption.street;
 
   AppScreenOrientation get screenOrientation => _screenOrientation;
   VideoResolutionOption get videoResolution => _videoResolution;
@@ -126,6 +144,7 @@ class ProviderSettings extends ChangeNotifier {
   bool get soundAlert => _soundAlert;
   double get thumbnailSize => _thumbnailSize;
   AiDetectionFrequencyOption get aiDetectionFrequency => _aiDetectionFrequency;
+  RoadTypeOption get roadType => _roadType;
 
   /// Hướng thô từ cảm biến: 0 = Dọc đúng, 1 = Ngang trái, 2 = Dọc ngược, 3 = Ngang phải
   int? detectRawQuarterTurns(AccelerometerEvent event) {
@@ -198,6 +217,7 @@ class ProviderSettings extends ChangeNotifier {
         .clamp(minThumbnailSize, maxThumbnailSize);
     _aiDetectionFrequency =
         AiDetectionFrequencyOption.fromKey(prefs.getString(_kAiDetectionFrequency));
+    _roadType = RoadTypeOption.fromKey(prefs.getString(_kRoadType));
 
     notifyListeners();
   }
@@ -304,6 +324,12 @@ class ProviderSettings extends ChangeNotifier {
     _aiDetectionFrequency = value;
     notifyListeners();
     await _prefs?.setString(_kAiDetectionFrequency, value.key);
+  }
+
+  Future<void> setRoadType(RoadTypeOption value) async {
+    _roadType = value;
+    notifyListeners();
+    await _prefs?.setString(_kRoadType, value.key);
   }
 }
 

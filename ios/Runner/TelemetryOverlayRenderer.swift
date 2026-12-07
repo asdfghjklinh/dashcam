@@ -45,13 +45,20 @@ class TelemetryOverlayRenderer {
         ]
     }()
 
-    private lazy var distanceBadgeAttributes: [NSAttributedString.Key: Any] = {
-        let greenColor = UIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
-        return [
-            .font: UIFont(name: fontName, size: 22.0) ?? UIFont.boldSystemFont(ofSize: 22.0),
-            .foregroundColor: greenColor
-        ]
+    private lazy var badgeFont: UIFont = {
+        UIFont(name: fontName, size: 22.0) ?? UIFont.boldSystemFont(ofSize: 22.0)
     }()
+
+    private func distanceBadgeAttributes(isDanger: Bool) -> [NSAttributedString.Key: Any] {
+        let textColor: UIColor = isDanger
+            ? UIColor(red: 1.0, green: 0.15, blue: 0.15, alpha: 1.0) // Đỏ cảnh báo
+            : UIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)  // Xanh an toàn
+
+        return [
+            .font: badgeFont,
+            .foregroundColor: textColor
+        ]
+    }
 
     private func cachedTextCIImage(key: String, text: String, attributes: [NSAttributedString.Key: Any]) -> CIImage? {
         if let existing = textCache[key] {
@@ -96,7 +103,7 @@ class TelemetryOverlayRenderer {
         let hCG = CGFloat(height)
 
         var composite = CIImage(cvPixelBuffer: pixelBuffer)
-        let greenColor = CIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
+//        let greenColor = CIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
 
         if telemetry.showBoundingBox || telemetry.showDistance {
             for object in detectedObjects {
@@ -108,6 +115,10 @@ class TelemetryOverlayRenderer {
                 )
 
                 guard bufferBox.width > 4.0, bufferBox.height > 4.0 else { continue }
+                
+                let boxColor = object.isDanger
+                    ? CIColor(red: 1.0, green: 0.15, blue: 0.15, alpha: 1.0) // Đỏ cảnh báo khi < ngưỡng an toàn
+                    : CIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)  // Xanh lá khi an toàn
 
                 if telemetry.showBoundingBox {
                     if let borderImg = makeBoxBorderCIImage(
@@ -116,7 +127,7 @@ class TelemetryOverlayRenderer {
                         width: bufferBox.width,
                         height: bufferBox.height,
                         thickness: 4.0,
-                        color: greenColor
+                        color: boxColor
                     ) {
                         composite = borderImg.composited(over: composite)
                     }
@@ -130,10 +141,14 @@ class TelemetryOverlayRenderer {
                     let unitSuffix = isMetric ? "m" : "ft"
                     let distText = String(format: "%.1f %@", distValue, unitSuffix)
 
+                    let attrs = distanceBadgeAttributes(isDanger: object.isDanger)
+                    let dangerTag = object.isDanger ? "danger" : "safe"
+                    let cacheKey = "dist_\(dangerTag)_\(distText)"
+
                     if let badgeImg = cachedTextCIImage(
-                        key: "dist_\(distText)",
+                        key: cacheKey,
                         text: distText,
-                        attributes: distanceBadgeAttributes
+                        attributes: attrs
                     ) {
                         let badgeX = max(8.0, min(bufferBox.origin.x, wCG - badgeImg.extent.width - 8.0))
                         let belowBoxY = bufferBox.origin.y - badgeImg.extent.height - 6.0

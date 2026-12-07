@@ -18,6 +18,7 @@ struct DashcamRuntimeSettings {
     var screenAlert: Bool = true
     var soundAlert: Bool = true
     var aiDetectionFrequency: String = "very_low"
+    var roadType: String = "street" // "street" (mặc định) | "highway"
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -60,14 +61,14 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     init(textureRegistry: FlutterTextureRegistry) {
         self.textureRegistry = textureRegistry
         super.init()
-
+        
         // 1. Nhận diện AI
         visionDetector.onObjectsDetected = { [weak self] objects in
             guard let self = self else { return }
             self.detectedObjects = objects
             self.evaluateSafetyAlert(objects: objects)
         }
-
+        
         // 2. Kích hoạt cảm biến Hướng, GPS & Đồng hồ
         setupSensorsAndGPS()
     }
@@ -118,12 +119,12 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         currentTelemetry.speedUnit = settings.speedUnit
         currentTelemetry.showBoundingBox = settings.frontVehicleDetection
         currentTelemetry.showDistance = settings.distanceMeasurement
-
+        
         // Nếu đang ở chế độ preview (chưa bấm quay) và đổi Hướng màn hình -> reset ngay để preview đồng bộ
         if !isRecording && oldOrientation != settings.screenOrientation {
             lockedRecordingOverlayOrientation = nil
         }
-
+        
         // Nếu đổi độ phân giải và camera đã khởi tạo -> cập nhật sessionPreset tương ứng
         if textureId != -1 && oldResolution != settings.resolution {
             updateSessionPreset(presetForResolution(settings.resolution))
@@ -265,7 +266,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             return .landscapeLeft
         }
     }
-
+    
     /// Hướng dùng để vẽ text overlay:
     /// - `portrait`: luôn dọc (text ở dưới cùng bên trái theo layout dọc).
     /// - `landscape`: ngang trái/phải theo cảm biến; khi đang ghi hình thì giữ nguyên hướng đã chốt lúc bấm quay.
@@ -283,7 +284,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if mode == "landscape" {
             return resolveLandscapeOrientation()
         }
-
+        
         // "auto"
         switch currentDeviceOrientation {
         case .landscapeLeft, .landscapeRight:
@@ -295,17 +296,57 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
     
-    /// Tính khoảng cách an toàn tối thiểu (mét) theo vận tốc hiện tại (km/h)
-    private func requiredSafeDistanceMeters(forSpeedKmh speed: Double) -> Double {
-        if speed <= 60.0 {
-            return 35.0
-        } else if speed <= 80.0 {
-            return 55.0
-        } else if speed <= 100.0 {
-            return 70.0
+    /// Trả về khoảng cách an toàn tối thiểu (mét) theo loại đường và vận tốc (km/h).
+    /// Trả về `nil` khi không cần cảnh báo ở tốc độ/chế độ hiện tại.
+    private func requiredSafeDistanceMeters(forSpeedKmh speed: Double, roadType: String) -> Double? {
+        guard speed.isFinite, speed > 0 else { return nil }
+        
+        if roadType == "highway" {
+            // Trên cao tốc: dưới 60 km/h tắt cảnh báo theo tình hình mật độ thực tế
+            guard speed >= 60.0 else { return nil }
+            
+            if speed == 60.0 {
+                return 35.0
+            } else if speed <= 80.0 {
+                return 55.0
+            } else if speed <= 100.0 {
+                return 70.0
+            } else {
+                // Trên 100 km/h đến 120 km/h (và hơn 120 km/h cũng lấy mốc 100m)
+                return 100.0
+            }
         } else {
-            // 100 < V <= 120 km/h (và cao hơn)
-            return 100.0
+            // Đường phố ("street"): áp dụng từ 1 km/h trở lên, bao gồm cả các dải cao tốc
+#if DEBUG_ADMOB
+            // TODO release thì dùng phiên bản này
+            guard speed >= 1.0 else { return nil }
+#else
+            guard speed >= 0.0 else { return nil }
+#endif
+            
+            if speed < 5.0 {
+                return 3.0
+            } else if speed < 10.0 {
+                return 6.0          // 05 - 10 km/h
+            } else if speed < 15.0 {
+                return 8.0          // 10 - 15 km/h
+            } else if speed < 20.0 {
+                return 10.0         // 15 - 20 km/h
+            } else if speed < 30.0 {
+                return 10.0         // 20 - 30 km/h
+            } else if speed < 40.0 {
+                return 15.0         // 30 - 40 km/h
+            } else if speed < 50.0 {
+                return 20.0         // 40 - 50 km/h
+            } else if speed < 60.0 {
+                return 25.0         // 50 - 60 km/h
+            } else if speed <= 80.0 {
+                return 55.0
+            } else if speed <= 100.0 {
+                return 70.0
+            } else {
+                return 100.0
+            }
         }
     }
     
@@ -314,42 +355,45 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             self.detectedObjects = []
             return
         }
-        
+
         let currentSpeedKmh = currentTelemetry.speedKmh
-        // Lấy ngưỡng cao hơn giữa ngưỡng tự động theo tốc độ và ngưỡng người dùng cài đặt (nếu muốn)
-        // Hoặc dùng trực tiếp ngưỡng theo tốc độ như dưới đây:
-        let thresholdMeters = requiredSafeDistanceMeters(forSpeedKmh: currentSpeedKmh)
-        
+        let thresholdMeters = requiredSafeDistanceMeters(
+            forSpeedKmh: currentSpeedKmh,
+            roadType: settings.roadType
+        )
+
         var minDangerDistanceMeters: Double?
         
         // Cập nhật trạng thái nguy hiểm (isDanger) cho từng xe để đổi màu khung viền sang Đỏ
         self.detectedObjects = objects.map { obj in
             var updated = obj
-            let dist = Double(obj.distanceMeters)
-            if dist < thresholdMeters {
-                updated.isDanger = true
-                if minDangerDistanceMeters == nil || dist < minDangerDistanceMeters! {
-                    minDangerDistanceMeters = dist
+            if let threshold = thresholdMeters {
+                let dist = Double(obj.distanceMeters)
+                if dist < threshold {
+                    updated.isDanger = true
+                    if minDangerDistanceMeters == nil || dist < minDangerDistanceMeters! {
+                        minDangerDistanceMeters = dist
+                    }
                 }
             }
             return updated
         }
         
-        // Chỉ phát cảnh báo âm thanh/màn hình khi bật cảnh báo và xe đang di chuyển (> 5 km/h)
+        // Chỉ phát cảnh báo âm thanh/màn hình khi bật cảnh báo và xe đang di chuyển (> 1 km/h)
         guard settings.safetyDistanceAlert,
-              currentSpeedKmh > 5.0,
+              thresholdMeters != nil,
               let closestDangerMeters = minDangerDistanceMeters else {
             return
         }
-        
+
         let now = Date()
         guard now.timeIntervalSince(lastAlertTime) >= 2.5 else { return }
         lastAlertTime = now
-        
+
         let isMetric = settings.speedUnit != "mph"
         let unitLabel = isMetric ? "m" : "ft"
         let displayDistance = isMetric ? closestDangerMeters : (closestDangerMeters * 3.28084)
-        
+
         onSafetyAlert?(displayDistance, unitLabel, settings.screenAlert, settings.soundAlert)
     }
     
@@ -392,7 +436,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
         }
     }
-
+    
     // 🟢 1. Bắt đầu ghi hình
     func startRecording(filePath: String) -> Bool {
         let fileURL = URL(fileURLWithPath: filePath)
@@ -418,7 +462,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         
         return success
     }
-
+    
     // 🟢 2. Dừng ghi hình
     func stopRecording(completion: @escaping (Bool) -> Void) {
         self.isRecording = false
@@ -429,12 +473,12 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             completion(success)
         }
     }
-
+    
     // 🟢 Callback xử lý từng Frame
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let rawPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timeStamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-
+        
         // 1. Xác định hướng vẽ text overlay
         let overlayOrientation = resolveOverlayOrientation()
         
@@ -445,7 +489,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         } else if !detectedObjects.isEmpty {
             detectedObjects = []
         }
-
+        
         // 2. Render Overlay bằng GPU
         let renderedPixelBuffer = overlayRenderer.renderOverlay(
             on: rawPixelBuffer,
@@ -455,12 +499,12 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         ) ?? rawPixelBuffer
         
         self.currentPixelBuffer = renderedPixelBuffer
-
+        
         // 3. Ghi hình bằng GPU Metal (Nếu đang Record)
         if isRecording {
             videoEncoder.encodeFrame(pixelBuffer: renderedPixelBuffer, timeStamp: timeStamp)
         }
-
+        
         // 4. Cập nhật Flutter Preview
         textureRegistry.textureFrameAvailable(textureId)
     }

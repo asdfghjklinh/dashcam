@@ -99,6 +99,18 @@ class ScreenSettings extends StatelessWidget {
                           ),
                         ),
                         const Divider(height: 1),
+                        ListTile(
+                          title: const Text('Loại đường'),
+                          subtitle: Text(settings.roadType.label),
+                          trailing: WidgetRotatedDropdown<RoadTypeOption>(
+                            value: settings.roadType,
+                            items: RoadTypeOption.values,
+                            labelBuilder: (opt) => opt.label,
+                            quarterTurns: quarterTurns,
+                            onChanged: settings.setRoadType,
+                          ),
+                        ),
+                        const Divider(height: 1),
                         SwitchListTile(
                           title: const Text('Nhận diện xe phía trước'),
                           subtitle: const Text('Phát hiện phương tiện cùng làn / phía trước'),
