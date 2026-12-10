@@ -137,16 +137,17 @@ class TelemetryOverlayRenderer {
 
         switch orientation {
         case .landscapeLeft:
-            // Với chiều xoay +.pi/2: cạnh dưới box theo mắt nhìn là minX, cạnh trái box theo mắt nhìn là maxY - rh
+            // Dưới cạnh dưới của box = minX - rw - gap; canh bên trái của box = maxY - rh
             desiredX = bufferBox.minX - rw - gap
             desiredY = bufferBox.maxY - rh
 
         case .landscapeRight:
-            // Với chiều xoay -.pi/2: cạnh dưới box theo mắt nhìn là maxX, cạnh trái box theo mắt nhìn là minY
+            // Dưới cạnh dưới của box = maxX + gap; canh bên trái của box = minY
             desiredX = bufferBox.maxX + gap
             desiredY = bufferBox.minY
 
         case .portrait, .portraitUpsideDown:
+            // Dưới cạnh dưới của box = minY - rh - gap; canh bên trái của box = minX
             desiredX = bufferBox.minX
             desiredY = bufferBox.minY - rh - gap
 
@@ -279,14 +280,14 @@ class TelemetryOverlayRenderer {
         switch orientation {
         case .landscapeRight:
             let bx = (1.0 - (y0 + h0)) * bufferWidth
-            let by = x0 * bufferHeight
+            let by = (1.0 - (x0 + w0)) * bufferHeight
             let bw = h0 * bufferWidth
             let bh = w0 * bufferHeight
             return CGRect(x: bx, y: by, width: bw, height: bh)
 
         case .landscapeLeft:
             let bx = y0 * bufferWidth
-            let by = (1.0 - (x0 + w0)) * bufferHeight
+            let by = x0 * bufferHeight
             let bw = h0 * bufferWidth
             let bh = w0 * bufferHeight
             return CGRect(x: bx, y: by, width: bw, height: bh)
