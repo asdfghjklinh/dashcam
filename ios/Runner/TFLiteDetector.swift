@@ -257,11 +257,11 @@ class TFLiteDetector {
         guard let interpreter = interpreter else { return }
         guard !isProcessing else { return }
         isProcessing = true
-
+        
         processingQueue.async { [weak self] in
             defer { self?.isProcessing = false }
             guard let self = self else { return }
-
+            
             guard let inputData = self.extractRGBDataAdaptive(
                 from: pixelBuffer,
                 orientation: orientation,
@@ -270,16 +270,16 @@ class TFLiteDetector {
             ) else {
                 return
             }
-
+            
             do {
                 try interpreter.copy(inputData, toInputAt: 0)
                 try interpreter.invoke()
-
+                
                 guard interpreter.outputTensorCount >= 2 else { return }
-
+                
                 let scoresArray = try interpreter.output(at: 0).data.toArray(type: Float32.self)
                 let boxesArray = try interpreter.output(at: 1).data.toArray(type: Float32.self)
-
+                
                 let totalAnchors = min(
                     self.numAnchors,
                     self.anchors.count,
@@ -287,15 +287,15 @@ class TFLiteDetector {
                     boxesArray.count / 4
                 )
                 var candidates: [DetectedObject] = []
-
+                
                 let isLandscape = (orientation == .landscapeLeft || orientation == .landscapeRight)
                 let letterbox = isLandscape ? self.lastLandscapeLetterbox : nil
-
+                
                 for anchorIdx in 0..<totalAnchors {
                     let scoreBase = anchorIdx * self.numClasses
                     var bestScore: Float = 0.0
                     var bestClass: Int = -1
-
+                    
                     for cls in 0..<self.numClasses {
                         let s = self.normalizeScore(scoresArray[scoreBase + cls])
                         if s > bestScore {
@@ -303,35 +303,35 @@ class TFLiteDetector {
                             bestClass = cls
                         }
                     }
-
+                    
                     guard bestScore >= self.confidenceThreshold,
                           let label = self.labelForCocoClass(bestClass) else {
                         continue
                     }
-
+                    
                     let boxBase = anchorIdx * 4
                     let ty = boxesArray[boxBase + 0].clamped(to: -4.0...4.0)
                     let tx = boxesArray[boxBase + 1].clamped(to: -4.0...4.0)
                     let th = boxesArray[boxBase + 2].clamped(to: -4.0...2.0)
                     let tw = boxesArray[boxBase + 3].clamped(to: -4.0...2.0)
-
+                    
                     let anchor = self.anchors[anchorIdx]
                     let decCy = ty * anchor.h + anchor.cy
                     let decCx = tx * anchor.w + anchor.cx
                     let decH = exp(th) * anchor.h
                     let decW = exp(tw) * anchor.w
-
+                    
                     var xMin = CGFloat(decCx - decW * 0.5)
                     var yMin = CGFloat(decCy - decH * 0.5)
                     var xMax = CGFloat(decCx + decW * 0.5)
                     var yMax = CGFloat(decCy + decH * 0.5)
-
+                    
                     if let lb = letterbox {
                         let pxXMin = xMin * lb.canvasWidth - lb.offsetX
                         let pxYMin = yMin * lb.canvasHeight - lb.offsetY
                         let pxXMax = xMax * lb.canvasWidth - lb.offsetX
                         let pxYMax = yMax * lb.canvasHeight - lb.offsetY
-
+                        
                         xMin = (pxXMin / lb.contentWidth).clamped(to: 0...1)
                         yMin = (pxYMin / lb.contentHeight).clamped(to: 0...1)
                         xMax = (pxXMax / lb.contentWidth).clamped(to: 0...1)
@@ -342,27 +342,27 @@ class TFLiteDetector {
                         xMax = xMax.clamped(to: 0...1)
                         yMax = yMax.clamped(to: 0...1)
                     }
-
+                    
                     let w = xMax - xMin
                     let h = yMax - yMin
-
+                    
                     // Lọc box nhiễu quá nhỏ hoặc lỗi tràn khung
                     guard w > 0.025, h > 0.025, !(w > 0.90 && h > 0.90) else { continue }
-
+                    
                     let rect = CGRect(x: xMin, y: yMin, width: w, height: h)
-
+                    
                     // Lọc taplo xe mình
                     if self.isOwnDashboardOrHood(rect: rect) { continue }
-
+                    
                     // Lọc xe ngược chiều và xe ngoài làn đường cao tốc theo hướng khung hình
                     if !self.isInSameDirectionLaneROI(rect: rect, orientation: orientation) { continue }
-
+                    
                     let rawDistance = self.estimateDistanceMeters(boxHeightNormalized: h, label: label)
                     let distance = self.quantizeDistance(rawDistance, stepMeters: self.distanceStepMeters)
-
+                    
                     // Bỏ qua các xe ở quá xa (> 115m)
                     guard distance <= self.maxTrackingDistanceMeters else { continue }
-
+                    
                     candidates.append(DetectedObject(
                         rect: rect,
                         label: label,
@@ -370,7 +370,7 @@ class TFLiteDetector {
                         distanceMeters: distance
                     ))
                 }
-
+                
                 let finalObjects = self.nonMaxSuppression(
                     candidates,
                     iouThreshold: self.iouThreshold,
@@ -389,9 +389,10 @@ class TFLiteDetector {
         
         switch orientation {
         case .landscapeRight:
-            rotated = base.transformed(by: CGAffineTransform(rotationAngle: .pi / 2))
+            rotated = base.transformed(by: CGAffineTransform(rotationAngle: -.pi / 2)) // CW
         case .landscapeLeft:
-            rotated = base.transformed(by: CGAffineTransform(rotationAngle: -.pi / 2))
+            rotated = base.transformed(by: CGAffineTransform(rotationAngle:  .pi / 2)) // CCW
+            
         default:
             rotated = base
         }
@@ -408,16 +409,16 @@ class TFLiteDetector {
     ) -> Data? {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-
+        
         let isLandscape = (orientation == .landscapeLeft || orientation == .landscapeRight)
         let oriented = orientedCIImage(from: pixelBuffer, orientation: orientation)
         let srcW = max(1.0, oriented.extent.width)
         let srcH = max(1.0, oriented.extent.height)
         let targetW = CGFloat(width)
         let targetH = CGFloat(height)
-
+        
         let finalCIImage: CIImage
-
+        
         if isLandscape {
             // Hướng ngang: giữ đúng tỷ lệ (aspectFit) + nền đen vào khung width x height
             let scale = min(targetW / srcW, targetH / srcH)
@@ -425,7 +426,7 @@ class TFLiteDetector {
             let scaledH = srcH * scale
             let offsetX = (targetW - scaledW) * 0.5
             let offsetY = (targetH - scaledH) * 0.5
-
+            
             self.lastLandscapeLetterbox = LetterboxInfo(
                 scale: scale,
                 offsetX: offsetX,
@@ -435,14 +436,14 @@ class TFLiteDetector {
                 canvasWidth: targetW,
                 canvasHeight: targetH
             )
-
+            
             let fitted = oriented
                 .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
                 .transformed(by: CGAffineTransform(translationX: offsetX, y: offsetY))
-
+            
             let blackBg = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1))
                 .cropped(to: CGRect(x: 0, y: 0, width: targetW, height: targetH))
-
+            
             finalCIImage = fitted.composited(over: blackBg)
         } else {
             // Hướng dọc: xử lý bình thường như cũ
@@ -454,14 +455,14 @@ class TFLiteDetector {
                 by: CGAffineTransform(translationX: -resized.extent.origin.x, y: -resized.extent.origin.y)
             )
         }
-
+        
         guard let cgImage = self.ciContext.createCGImage(
             finalCIImage,
             from: CGRect(x: 0, y: 0, width: width, height: height)
         ) else {
             return nil
         }
-
+        
         let pixelCount = width * height
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let cgContext = CGContext(
@@ -473,9 +474,24 @@ class TFLiteDetector {
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ) else { return nil }
-
+        
         cgContext.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
+        
+#if DEBUG_ADMOB
+        if let data = UIImage(cgImage: cgImage).pngData() {
+            let isOrientationText = (orientation == .portrait) ? "_THANG_DUNG" :
+            (orientation == .landscapeLeft) ? "_NGANG_TRAI" :
+            (orientation == .landscapeRight) ? "_NGANG_PHAI" : ""
+            
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "HH_mm_ss.SS"
+            
+            let fileName = "\(formatter.string(from: Date()))_det_input\(isOrientationText).png"
+            try? data.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(fileName))
+        }
+#endif
+        
         let inv255: Float32 = 1.0 / 255.0
         for i in 0..<pixelCount {
             let baseRGBA = i * 4
@@ -484,7 +500,7 @@ class TFLiteDetector {
             rgbFloatBuffer[baseRGB + 1] = Float32(rgbaPixelBuffer[baseRGBA + 1]) * inv255
             rgbFloatBuffer[baseRGB + 2] = Float32(rgbaPixelBuffer[baseRGBA + 2]) * inv255
         }
-
+        
         return rgbFloatBuffer.withUnsafeBufferPointer { buffer in
             Data(buffer: buffer)
         }
