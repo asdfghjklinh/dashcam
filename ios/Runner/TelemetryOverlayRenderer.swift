@@ -50,13 +50,19 @@ class TelemetryOverlayRenderer {
     }()
 
     private func distanceBadgeAttributes(isDanger: Bool) -> [NSAttributedString.Key: Any] {
+        let shadow = NSShadow()
+        shadow.shadowColor = UIColor.black.withAlphaComponent(0.85)
+        shadow.shadowOffset = CGSize(width: 1.5, height: 1.5)
+        shadow.shadowBlurRadius = 3.0
+
         let textColor: UIColor = isDanger
             ? UIColor(red: 1.0, green: 0.15, blue: 0.15, alpha: 1.0) // Đỏ cảnh báo
             : UIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)  // Xanh an toàn
 
         return [
             .font: badgeFont,
-            .foregroundColor: textColor
+            .foregroundColor: textColor,
+            .shadow: shadow
         ]
     }
 
@@ -64,7 +70,7 @@ class TelemetryOverlayRenderer {
         if let existing = textCache[key] {
             return existing
         }
-        if textCache.count > 96 {
+        if textCache.count > 128 {
             textCache.removeAll(keepingCapacity: true)
         }
 
@@ -91,6 +97,69 @@ class TelemetryOverlayRenderer {
         return normalizedCI
     }
 
+    /// Xoay badge text theo hướng nhìn của người dùng (giống logic của info_text)
+    private func rotateBadgeForViewer(_ badge: CIImage, orientation: AVCaptureVideoOrientation) -> CIImage {
+        let bw = badge.extent.width
+        let bh = badge.extent.height
+
+        switch orientation {
+        case .landscapeRight:
+            return badge
+                .transformed(by: CGAffineTransform(rotationAngle: .pi / 2))
+                .transformed(by: CGAffineTransform(translationX: bh, y: 0))
+        case .landscapeLeft:
+            return badge
+                .transformed(by: CGAffineTransform(rotationAngle: -.pi / 2))
+                .transformed(by: CGAffineTransform(translationX: 0, y: bw))
+        case .portrait, .portraitUpsideDown:
+            return badge
+        @unknown default:
+            return badge
+        }
+    }
+
+    /// Tính vị trí (cx, cy) trong hệ buffer CIImage (gốc dưới-trái, y hướng lên)
+    /// sao cho badge nằm ngay phía DƯỚI đáy box theo góc nhìn của người dùng.
+    private func distanceBadgeBufferOrigin(
+        bufferBox: CGRect,
+        rotatedBadgeSize: CGSize,
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: CGFloat,
+        bufferHeight: CGFloat
+    ) -> CGPoint {
+        let gap: CGFloat = 6.0
+        let pad: CGFloat = 8.0
+        let rw = rotatedBadgeSize.width
+        let rh = rotatedBadgeSize.height
+
+        let desiredX: CGFloat
+        let desiredY: CGFloat
+
+        switch orientation {
+        case .landscapeLeft:
+            // Với chiều xoay +.pi/2: cạnh dưới box theo mắt nhìn là minX, cạnh trái box theo mắt nhìn là maxY - rh
+            desiredX = bufferBox.minX - rw - gap
+            desiredY = bufferBox.maxY - rh
+
+        case .landscapeRight:
+            // Với chiều xoay -.pi/2: cạnh dưới box theo mắt nhìn là maxX, cạnh trái box theo mắt nhìn là minY
+            desiredX = bufferBox.maxX + gap
+            desiredY = bufferBox.minY
+
+        case .portrait, .portraitUpsideDown:
+            desiredX = bufferBox.minX
+            desiredY = bufferBox.minY - rh - gap
+
+        @unknown default:
+            desiredX = bufferBox.minX
+            desiredY = bufferBox.minY - rh - gap
+        }
+
+        let cx = max(pad, min(desiredX, bufferWidth - rw - pad))
+        let cy = max(pad, min(desiredY, bufferHeight - rh - pad))
+        return CGPoint(x: cx, y: cy)
+    }
+
     func renderOverlay(
         on pixelBuffer: CVPixelBuffer,
         detectedObjects: [DetectedObject],
@@ -103,7 +172,6 @@ class TelemetryOverlayRenderer {
         let hCG = CGFloat(height)
 
         var composite = CIImage(cvPixelBuffer: pixelBuffer)
-//        let greenColor = CIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)
 
         if telemetry.showBoundingBox || telemetry.showDistance {
             for object in detectedObjects {
@@ -115,7 +183,7 @@ class TelemetryOverlayRenderer {
                 )
 
                 guard bufferBox.width > 4.0, bufferBox.height > 4.0 else { continue }
-                
+
                 let boxColor = object.isDanger
                     ? CIColor(red: 1.0, green: 0.15, blue: 0.15, alpha: 1.0) // Đỏ cảnh báo khi < ngưỡng an toàn
                     : CIColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 1.0)  // Xanh lá khi an toàn
@@ -145,16 +213,21 @@ class TelemetryOverlayRenderer {
                     let dangerTag = object.isDanger ? "danger" : "safe"
                     let cacheKey = "dist_\(dangerTag)_\(distText)"
 
-                    if let badgeImg = cachedTextCIImage(
+                    if let rawBadge = cachedTextCIImage(
                         key: cacheKey,
                         text: distText,
                         attributes: attrs
                     ) {
-                        let badgeX = max(8.0, min(bufferBox.origin.x, wCG - badgeImg.extent.width - 8.0))
-                        let belowBoxY = bufferBox.origin.y - badgeImg.extent.height - 6.0
-                        let badgeY = max(8.0, min(belowBoxY, hCG - badgeImg.extent.height - 8.0))
-                        let positionedBadge = badgeImg.transformed(
-                            by: CGAffineTransform(translationX: badgeX, y: badgeY)
+                        let rotatedBadge = rotateBadgeForViewer(rawBadge, orientation: orientation)
+                        let origin = distanceBadgeBufferOrigin(
+                            bufferBox: bufferBox,
+                            rotatedBadgeSize: rotatedBadge.extent.size,
+                            orientation: orientation,
+                            bufferWidth: wCG,
+                            bufferHeight: hCG
+                        )
+                        let positionedBadge = rotatedBadge.transformed(
+                            by: CGAffineTransform(translationX: origin.x, y: origin.y)
                         )
                         composite = positionedBadge.composited(over: composite)
                     }
@@ -345,19 +418,13 @@ class TelemetryOverlayRenderer {
 
         switch orientation {
         case .landscapeRight:
-            let rotated = badge
-                .transformed(by: CGAffineTransform(rotationAngle: .pi / 2))
-                .transformed(by: CGAffineTransform(translationX: bh, y: 0))
-
+            let rotated = rotateBadgeForViewer(badge, orientation: .landscapeRight)
             let cx = bufferWidth - vyTop - bh
             let cy = vxLeft
             return rotated.transformed(by: CGAffineTransform(translationX: cx, y: cy))
 
         case .landscapeLeft:
-            let rotated = badge
-                .transformed(by: CGAffineTransform(rotationAngle: -.pi / 2))
-                .transformed(by: CGAffineTransform(translationX: 0, y: bw))
-
+            let rotated = rotateBadgeForViewer(badge, orientation: .landscapeLeft)
             let cx = vyTop
             let cy = bufferHeight - vxLeft - bw
             return rotated.transformed(by: CGAffineTransform(translationX: cx, y: cy))
