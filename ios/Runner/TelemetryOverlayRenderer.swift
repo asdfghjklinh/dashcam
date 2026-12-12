@@ -33,6 +33,9 @@ class TelemetryOverlayRenderer {
 
     private var textCache: [String: CIImage] = [:]
 
+    // Cache lớp phủ làn đường: chỉ dựng lại khi làn đổi (~6 lần/giây), không phải mỗi frame
+    private var laneCache: (version: Int, orientation: AVCaptureVideoOrientation, width: Int, height: Int, image: CIImage)?
+
     private static let safeColor = (r: 0.0, g: 0.95, b: 0.4)
     private static let dangerColor = (r: 1.0, g: 0.15, b: 0.15)
 
@@ -96,7 +99,6 @@ class TelemetryOverlayRenderer {
         return normalizedCI
     }
 
-    /// Xoay badge text theo hướng nhìn của người dùng (giống logic của info_text)
     private func rotateBadgeForViewer(_ badge: CIImage, orientation: AVCaptureVideoOrientation) -> CIImage {
         let bw = badge.extent.width
         let bh = badge.extent.height
@@ -115,8 +117,6 @@ class TelemetryOverlayRenderer {
         }
     }
 
-    /// Vị trí (x, y) trong hệ buffer CIImage (gốc dưới-trái, y hướng lên)
-    /// sao cho badge nằm ngay phía DƯỚI đáy box theo góc nhìn của người dùng.
     private func distanceBadgeBufferOrigin(
         bufferBox: CGRect,
         rotatedBadgeSize: CGSize,
@@ -154,7 +154,8 @@ class TelemetryOverlayRenderer {
         on pixelBuffer: CVPixelBuffer,
         detectedObjects: [DetectedObject],
         telemetry: TelemetryData,
-        orientation: AVCaptureVideoOrientation
+        orientation: AVCaptureVideoOrientation,
+        laneOverlay: LaneOverlayShape? = nil
     ) -> CVPixelBuffer? {
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
@@ -162,6 +163,12 @@ class TelemetryOverlayRenderer {
         let hCG = CGFloat(height)
 
         var composite = CIImage(cvPixelBuffer: pixelBuffer)
+
+        // Lớp phủ làn đường (xanh lá mờ) nằm dưới khung xe
+        if let lane = laneOverlay,
+           let laneImage = laneOverlayImage(lane, orientation: orientation, bufferWidth: width, bufferHeight: height) {
+            composite = laneImage.composited(over: composite)
+        }
 
         if telemetry.showBoundingBox || telemetry.showDistance {
             let isMetric = telemetry.speedUnit != "mph"
@@ -244,9 +251,88 @@ class TelemetryOverlayRenderer {
         return outputBuffer
     }
 
-    /// Chuyển rect chuẩn hoá [0..1] của ảnh ĐỨNG THẲNG (gốc trên-trái, y xuống) về toạ độ buffer
-    /// (buffer luôn ở hướng portrait; gốc dưới-trái, y hướng lên).
-    /// Phải khớp với phép xoay trong TFLiteDetector.orientedCIImage:
+    // MARK: - Lớp phủ làn đường
+
+    /// Vẽ đa giác làn vào bitmap 1/4 kích thước buffer (chỉ khi làn đổi), Core Image phóng to lúc ghép.
+    private func laneOverlayImage(
+        _ shape: LaneOverlayShape,
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: Int,
+        bufferHeight: Int
+    ) -> CIImage? {
+        if let c = laneCache, c.version == shape.version, c.orientation == orientation,
+           c.width == bufferWidth, c.height == bufferHeight {
+            return c.image
+        }
+
+        let q: CGFloat = 0.25
+        let sw = max(8, Int(CGFloat(bufferWidth) * q))
+        let sh = max(8, Int(CGFloat(bufferHeight) * q))
+        let bw = CGFloat(bufferWidth)
+        let bh = CGFloat(bufferHeight)
+
+        guard let ctx = CGContext(
+            data: nil, width: sw, height: sh, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+
+        func toSmall(_ p: CGPoint) -> CGPoint {
+            let b = mapNormalizedPointToBuffer(p, orientation: orientation, bufferWidth: bw, bufferHeight: bh)
+            return CGPoint(x: b.x * CGFloat(sw) / bw, y: b.y * CGFloat(sh) / bh)
+        }
+
+        let leftPts = shape.left.map(toSmall)
+        let rightPts = shape.right.map(toSmall)
+        guard let first = leftPts.first else { return nil }
+
+        // Vùng làn
+        ctx.beginPath()
+        ctx.move(to: first)
+        for p in leftPts.dropFirst() { ctx.addLine(to: p) }
+        for p in rightPts.reversed() { ctx.addLine(to: p) }
+        ctx.closePath()
+        ctx.setFillColor(CGColor(red: 0.0, green: 0.9, blue: 0.4, alpha: 0.22))
+        ctx.fillPath()
+
+        // Hai vạch biên
+        ctx.setStrokeColor(CGColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 0.6))
+        ctx.setLineWidth(2.0)
+        for pts in [leftPts, rightPts] {
+            guard let s = pts.first else { continue }
+            ctx.beginPath()
+            ctx.move(to: s)
+            for p in pts.dropFirst() { ctx.addLine(to: p) }
+            ctx.strokePath()
+        }
+
+        guard let cg = ctx.makeImage() else { return nil }
+        let image = CIImage(cgImage: cg)
+            .transformed(by: CGAffineTransform(scaleX: bw / CGFloat(sw), y: bh / CGFloat(sh)))
+        laneCache = (shape.version, orientation, bufferWidth, bufferHeight, image)
+        return image
+    }
+
+    // MARK: - Ánh xạ toạ độ
+
+    /// Điểm chuẩn hoá của ảnh ĐỨNG THẲNG (gốc trên-trái, y xuống) -> toạ độ buffer (gốc dưới-trái, y lên).
+    private func mapNormalizedPointToBuffer(
+        _ p: CGPoint,
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: CGFloat,
+        bufferHeight: CGFloat
+    ) -> CGPoint {
+        switch orientation {
+        case .landscapeLeft:
+            return CGPoint(x: (1.0 - p.y) * bufferWidth, y: (1.0 - p.x) * bufferHeight)
+        case .landscapeRight:
+            return CGPoint(x: p.y * bufferWidth, y: p.x * bufferHeight)
+        default:
+            return CGPoint(x: p.x * bufferWidth, y: (1.0 - p.y) * bufferHeight)
+        }
+    }
+
+    /// Phải khớp với FrameGeometry.uprightImage:
     ///  - landscapeLeft : ảnh đứng = buffer xoay +90° (CCW)
     ///  - landscapeRight: ảnh đứng = buffer xoay -90° (CW)
     private func mapNormalizedRectToBuffer(

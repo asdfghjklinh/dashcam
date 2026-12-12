@@ -3,12 +3,12 @@ import Flutter
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
-    
+
     override func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        
+
         // 1. Đăng ký tất cả các Plugin chính thức của Flutter
         GeneratedPluginRegistrant.register(with: self)
 
@@ -30,14 +30,16 @@ class DashcamRecorderPlugin: NSObject, FlutterPlugin {
     init(registrar: FlutterPluginRegistrar) {
         self.cameraManager = CameraNativeManager(textureRegistry: registrar.textures())
         super.init()
-        self.cameraManager?.onSafetyAlert = { [weak self] distance, unit, isScreenAlert, isSoundAlert in
+
+        // Native chỉ báo SỰ KIỆN; tầng Dart quyết định phát âm thanh gì (và có phát hay không theo soundAlert)
+        self.cameraManager?.onSafetyAlert = { [weak self] payload in
             DispatchQueue.main.async {
-                self?.methodChannel?.invokeMethod("onSafetyAlert", arguments: [
-                    "distance": distance,
-                    "unit": unit,
-                    "screenAlert": isScreenAlert,
-                    "soundAlert": isSoundAlert
-                ])
+                self?.methodChannel?.invokeMethod("onSafetyAlert", arguments: payload)
+            }
+        }
+        self.cameraManager?.onLaneStatus = { [weak self] payload in
+            DispatchQueue.main.async {
+                self?.methodChannel?.invokeMethod("onLaneStatus", arguments: payload)
             }
         }
     }

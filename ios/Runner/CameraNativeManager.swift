@@ -3,9 +3,11 @@ import AVFoundation
 import Flutter
 import CoreMotion
 import CoreLocation
+import QuartzCore
 
 // resolution: "360p", "480p", "540p", "720p", "1080p", "1440p", "4k"
 // speedUnit: "kmh", "mph"
+// laneConfidenceLevel: "very_high" (>=81) | "high" (>=61) | "medium" (>=41) | "low" (>=21) | "very_low" (>=1) | "off"
 struct DashcamRuntimeSettings {
     var resolution: String = "720p"
     var screenOrientation: String = "auto"
@@ -19,11 +21,7 @@ struct DashcamRuntimeSettings {
     var soundAlert: Bool = true
     var aiDetectionFrequency: String = "very_low"
     var roadType: String = "street" // "street" (mặc định) | "highway"
-}
-
-private struct DangerEvaluation {
-    var objects: [DetectedObject]
-    var closestDangerMeters: Double?
+    var laneConfidenceLevel: String = "medium" // medium, very_high
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -34,10 +32,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     private var currentPixelBuffer: CVPixelBuffer?
     private let visionDetector = TFLiteDetector()
+    private let laneEstimator = LaneEstimator()
+    private let threatAnalyzer = VehicleThreatAnalyzer()
     private let videoEncoder = MetalVideoEncoder()
     private let overlayRenderer = TelemetryOverlayRenderer()
 
-    // Kết quả detect (ghi từ queue của detector, đọc từ queue camera) -> bảo vệ bằng lock
     private let detectionLock = NSLock()
     private var storedDetections: [DetectedObject] = []
     private var storedDetectionsOrientation: AVCaptureVideoOrientation = .portrait
@@ -50,11 +49,13 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var currentDeviceOrientation: AVCaptureVideoOrientation = .portrait
     private var lockedRecordingOverlayOrientation: AVCaptureVideoOrientation?
     private var currentTelemetry = TelemetryData()
+    private var yawRateUp: Double = 0   // rad/s quanh trục thẳng đứng, dương = đang rẽ trái (đã làm mượt)
 
     private var timestampTimer: Timer?
     private var isRecording = false
     private var lastAlertTime: Date = .distantPast
     private var frameCounter: Int = 0
+    private var lastLaneStatus: (trusted: Bool, confidence: Int, time: CFTimeInterval)?
 
     private lazy var dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -65,21 +66,21 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return formatter
     }()
 
-    var onSafetyAlert: ((Double, String, Bool, Bool) -> Void)?
+    /// Payload: distance, unit, screenAlert, soundAlert, reason ("distance"|"ttc"), laneConfidence (Int, 0 nếu không dùng làn)
+    var onSafetyAlert: (([String: Any]) -> Void)?
+    /// Payload: enabled, trusted, confidence, minConfidence, source
+    var onLaneStatus: (([String: Any]) -> Void)?
 
     init(textureRegistry: FlutterTextureRegistry) {
         self.textureRegistry = textureRegistry
         super.init()
 
-        // 1. Nhận diện AI (kết quả đã được tracker làm mượt, kèm hướng đã dùng để detect)
         visionDetector.onObjectsDetected = { [weak self] objects, orientation in
-            guard let self = self else { return }
-            self.storeDetections(objects, orientation: orientation)
-            self.evaluateSafetyAlert(objects: objects)
+            self?.storeDetections(objects, orientation: orientation)
         }
 
-        // 2. Kích hoạt cảm biến Hướng, GPS & Đồng hồ
         setupSensorsAndGPS()
+        refreshDerivedSettings()
     }
 
     // MARK: - Detections (thread-safe)
@@ -91,7 +92,6 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         detectionLock.unlock()
     }
 
-    /// Chỉ trả kết quả nếu được detect ở đúng hướng đang vẽ (tránh vẽ lệch 1-2 frame lúc vừa xoay máy)
     private func detections(for orientation: AVCaptureVideoOrientation) -> [DetectedObject] {
         detectionLock.lock()
         defer { detectionLock.unlock() }
@@ -99,6 +99,32 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     // MARK: - Settings
+
+    private var isAIEnabled: Bool {
+        settings.frontVehicleDetection || settings.distanceMeasurement
+    }
+
+    private var isLaneDetectionEnabled: Bool {
+        settings.safetyDistanceAlert && settings.laneConfidenceLevel != "off" && isAIEnabled
+    }
+
+    private var minLaneConfidence: Int {
+        switch settings.laneConfidenceLevel {
+        case "very_high": return 81
+        case "high":      return 61
+        case "low":       return 21
+        case "very_low":  return 1
+        default:          return 41 // "medium"
+        }
+    }
+
+    private func refreshDerivedSettings() {
+        // Có nhận diện làn: cổng thô rộng để thấy cả xe làn bên cạnh (vẽ khung xanh). Tắt: chỉ xét quanh trục đường.
+        visionDetector.corridorGateHalfWidthMeters = isLaneDetectionEnabled ? 6.5 : 3.0
+        if !isLaneDetectionEnabled {
+            laneEstimator.reset()
+        }
+    }
 
     func applySettings(_ args: [String: Any]?) {
         guard let args = args else { return }
@@ -141,18 +167,24 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let freq = args["aiDetectionFrequency"] as? String {
             settings.aiDetectionFrequency = freq.lowercased()
         }
+        if let road = args["roadType"] as? String {
+            settings.roadType = road.lowercased()
+        }
+        if let lane = args["laneConfidenceLevel"] as? String {
+            settings.laneConfidenceLevel = lane.lowercased()
+        }
 
         currentTelemetry.appName = settings.appName
         currentTelemetry.speedUnit = settings.speedUnit
         currentTelemetry.showBoundingBox = settings.frontVehicleDetection
         currentTelemetry.showDistance = settings.distanceMeasurement
 
-        // Đang preview (chưa quay) mà đổi Hướng màn hình -> reset để preview đồng bộ ngay
+        refreshDerivedSettings()
+
         if !isRecording && oldOrientation != settings.screenOrientation {
             lockedRecordingOverlayOrientation = nil
         }
 
-        // Đổi độ phân giải khi camera đã khởi tạo -> cập nhật sessionPreset
         if textureId != -1 && oldResolution != settings.resolution {
             updateSessionPreset(presetForResolution(settings.resolution))
         }
@@ -200,8 +232,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
-    /// Tần suất chạy AI (tỉ lệ frame): very_low ≈8%, low 20%, medium 50%, high 75%, very_high 100%.
-    /// Trong số các lượt chạy, TFLiteDetector tự xen 1 lượt full-frame sau mỗi 3 lượt ROI.
+    /// very_low ≈8%, low 20%, medium 50%, high 75%, very_high 100% số frame. Detector tự xen 1 lượt full-frame / 3 lượt ROI.
     private func shouldRunAIOnCurrentFrame() -> Bool {
         frameCounter &+= 1
         let idx = frameCounter
@@ -217,31 +248,38 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     // MARK: - Sensors / GPS
 
     private func setupSensorsAndGPS() {
-        if motionManager.isAccelerometerAvailable {
-            motionManager.accelerometerUpdateInterval = 0.2
-            motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
-                guard let data = data, let self = self else { return }
-                let x = data.acceleration.x
-                let y = data.acceleration.y
+        // Một luồng DeviceMotion duy nhất (10 Hz) cho cả hướng thiết bị lẫn tốc độ quay (độ cong quỹ đạo)
+        if motionManager.isDeviceMotionAvailable {
+            motionManager.deviceMotionUpdateInterval = 0.1
+            motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+                guard let self = self, let m = motion else { return }
+                let g = m.gravity
 
+                // Hướng thiết bị
                 var newOrientation = self.currentDeviceOrientation
-
-                if abs(x) > abs(y) {
-                    if x < -0.3 {
+                if abs(g.x) > abs(g.y) {
+                    if g.x < -0.3 {
                         newOrientation = .landscapeLeft
-                    } else if x > 0.3 {
+                    } else if g.x > 0.3 {
                         newOrientation = .landscapeRight
                     }
                 } else {
-                    if y > 0.3 {
+                    if g.y > 0.3 {
                         newOrientation = .portraitUpsideDown
-                    } else if y < -0.3 {
+                    } else if g.y < -0.3 {
                         newOrientation = .portrait
                     }
                 }
-
                 if newOrientation != self.currentDeviceOrientation {
                     self.currentDeviceOrientation = newOrientation
+                }
+
+                // Tốc độ quay quanh trục thẳng đứng (trục lên = -gravity), dương = quay trái
+                let gn = (g.x * g.x + g.y * g.y + g.z * g.z).squareRoot()
+                if gn > 0.5 {
+                    let r = m.rotationRate
+                    let up = -(r.x * g.x + r.y * g.y + r.z * g.z) / gn
+                    self.yawRateUp += (up - self.yawRateUp) * 0.3
                 }
             }
         }
@@ -270,15 +308,16 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         currentTelemetry.longitude = location.coordinate.longitude
     }
 
+    /// Độ cong quỹ đạo κ = ω / v (1/m), dương = cong trái
+    private func currentCurvature(speedMps: Double) -> Double {
+        guard speedMps >= 3.0 else { return 0 }
+        return min(max(yawRateUp / speedMps, -1.0 / 40.0), 1.0 / 40.0)
+    }
+
     private var isDeviceLandscape: Bool {
         currentDeviceOrientation == .landscapeLeft || currentDeviceOrientation == .landscapeRight
     }
 
-    /// Hướng dùng để vẽ overlay VÀ để xoay ảnh đưa vào detector:
-    /// - `portrait`: luôn dọc.
-    /// - `landscape`: ngang trái/phải theo cảm biến (mặc định ngang trái nếu máy đang dọc).
-    /// - `auto`: theo cảm biến (dọc / ngang trái / ngang phải).
-    /// Khi đang ghi hình, hướng được chốt lúc bấm quay (trừ chế độ `portrait`).
     private func resolveOverlayOrientation() -> AVCaptureVideoOrientation {
         let mode = settings.screenOrientation
         if mode == "portrait" { return .portrait }
@@ -291,8 +330,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return mode == "landscape" ? .landscapeLeft : .portrait
     }
 
-    /// Khoảng cách an toàn tối thiểu (mét) theo loại đường và vận tốc (km/h).
-    /// Trả về `nil` khi không cần cảnh báo ở tốc độ/chế độ hiện tại.
+    /// Khoảng cách an toàn tối thiểu (mét) theo loại đường và vận tốc (km/h). `nil` = không cảnh báo.
     private func requiredSafeDistanceMeters(forSpeedKmh speed: Double, roadType: String) -> Double? {
         guard speed.isFinite, speed > 0 else { return nil }
 
@@ -304,11 +342,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard speed >= minSpeed else { return nil }
 
         if roadType == "highway" {
-            // Cao tốc: dưới 60 km/h tắt cảnh báo
             guard speed >= 60.0 else { return nil }
             if speed == 60.0 { return 35.0 }
         } else {
-            // Đường phố: các mốc dưới 60 km/h
             let streetTiers: [(below: Double, meters: Double)] = [
                 (5, 3), (10, 6), (15, 8), (30, 10), (40, 15), (50, 20), (60, 25)
             ]
@@ -317,49 +353,59 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
         }
 
-        // Chung cho cả hai loại đường từ 60 km/h trở lên
         if speed <= 80.0 { return 55.0 }
         if speed <= 100.0 { return 70.0 }
         return 100.0
     }
 
-    /// Đánh dấu xe nguy hiểm theo TỐC ĐỘ HIỆN TẠI (gọi mỗi frame khi vẽ để màu đổi ngay khi tốc độ đổi)
-    private func evaluateDanger(_ objects: [DetectedObject]) -> DangerEvaluation {
-        guard let threshold = requiredSafeDistanceMeters(
-            forSpeedKmh: currentTelemetry.speedKmh,
-            roadType: settings.roadType
-        ) else {
-            return DangerEvaluation(objects: objects, closestDangerMeters: nil)
-        }
+    // MARK: - Cảnh báo & trạng thái làn (gửi sang Dart; Dart quyết định phát âm thanh)
 
-        var closest: Double?
-        let marked = objects.map { obj -> DetectedObject in
-            var o = obj
-            let dist = Double(obj.distanceMeters)
-            if dist < threshold {
-                o.isDanger = true
-                closest = min(closest ?? dist, dist)
-            }
-            return o
-        }
-        return DangerEvaluation(objects: marked, closestDangerMeters: closest)
-    }
-
-    private func evaluateSafetyAlert(objects: [DetectedObject]) {
-        guard settings.safetyDistanceAlert,
-              settings.frontVehicleDetection || settings.distanceMeasurement,
-              let closestDangerMeters = evaluateDanger(objects).closestDangerMeters else {
-            return
-        }
+    private func emitAlertIfNeeded(_ alert: ThreatAlert?, laneConfidence: Int) {
+        guard let alert = alert, settings.safetyDistanceAlert else { return }
 
         let now = Date()
         guard now.timeIntervalSince(lastAlertTime) >= 2.5 else { return }
         lastAlertTime = now
 
         let isMetric = settings.speedUnit != "mph"
-        let displayDistance = isMetric ? closestDangerMeters : (closestDangerMeters * 3.28084)
+        let displayDistance = isMetric ? alert.distanceMeters : alert.distanceMeters * 3.28084
 
-        onSafetyAlert?(displayDistance, isMetric ? "m" : "ft", settings.screenAlert, settings.soundAlert)
+        onSafetyAlert?([
+            "distance": displayDistance,
+            "unit": isMetric ? "m" : "ft",
+            "screenAlert": settings.screenAlert,
+            "soundAlert": settings.soundAlert,
+            "reason": alert.reason,
+            "laneConfidence": laneConfidence
+        ])
+    }
+
+    private func publishLaneStatus(enabled: Bool, corridor: LaneCorridor?, trusted: Bool) {
+        let now = CACurrentMediaTime()
+        let confidence = corridor?.confidence ?? 0
+
+        guard enabled else {
+            if lastLaneStatus != nil {
+                lastLaneStatus = nil
+                onLaneStatus?(["enabled": false, "trusted": false, "confidence": 0,
+                               "minConfidence": 0, "source": "none"])
+            }
+            return
+        }
+
+        if let last = lastLaneStatus {
+            let changed = last.trusted != trusted || abs(last.confidence - confidence) >= 10
+            guard now - last.time >= 1.0, changed || now - last.time >= 5.0 else { return }
+        }
+
+        lastLaneStatus = (trusted, confidence, now)
+        onLaneStatus?([
+            "enabled": true,
+            "trusted": trusted,
+            "confidence": confidence,
+            "minConfidence": minLaneConfidence,
+            "source": corridor?.source.rawValue ?? "none"
+        ])
     }
 
     // MARK: - Camera
@@ -403,7 +449,6 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
-    // 🟢 1. Bắt đầu ghi hình
     func startRecording(filePath: String) -> Bool {
         let fileURL = URL(fileURLWithPath: filePath)
         let dims = dimensionsForResolution(settings.resolution)
@@ -429,7 +474,6 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return success
     }
 
-    // 🟢 2. Dừng ghi hình
     func stopRecording(completion: @escaping (Bool) -> Void) {
         isRecording = false
         lockedRecordingOverlayOrientation = nil
@@ -440,41 +484,77 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
-    // 🟢 Callback xử lý từng Frame
+    // MARK: - Mỗi frame
+
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let rawPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timeStamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
-        // 1. Hướng dùng chung cho: xoay ảnh vào detector, ánh xạ box, vẽ text overlay
         let overlayOrientation = resolveOverlayOrientation()
+        let now = CACurrentMediaTime()
+        let egoSpeedMps = max(0.0, currentTelemetry.speedKmh / 3.6)
 
-        // 2. AI: chạy theo tần suất cài đặt; vẽ kết quả mới nhất (cùng hướng) với màu theo tốc độ hiện tại
         var objectsToDraw: [DetectedObject] = []
-        if settings.frontVehicleDetection || settings.distanceMeasurement {
+        var laneShape: LaneOverlayShape?
+
+        if isAIEnabled {
+            // 1. Làn đường (CV cổ điển + quỹ đạo), tự giới hạn ~6 Hz
+            let laneEnabled = isLaneDetectionEnabled
+            if laneEnabled {
+                laneEstimator.process(
+                    pixelBuffer: rawPixelBuffer,
+                    orientation: overlayOrientation,
+                    egoSpeedMps: egoSpeedMps,
+                    curvature: currentCurvature(speedMps: egoSpeedMps)
+                )
+            }
+
+            // 2. Detect xe theo tần suất cài đặt
             if shouldRunAIOnCurrentFrame() {
                 visionDetector.processFrame(pixelBuffer: rawPixelBuffer, orientation: overlayOrientation)
             }
-            objectsToDraw = evaluateDanger(detections(for: overlayOrientation)).objects
+
+            // 3. Phân loại + quyết định vẽ / cảnh báo
+            let corridor = laneEnabled ? laneEstimator.latestCorridor(for: overlayOrientation) : nil
+            let result = threatAnalyzer.analyze(
+                tracks: detections(for: overlayOrientation),
+                corridor: corridor,
+                settings: ThreatSettings(
+                    safetyAlertEnabled: settings.safetyDistanceAlert,
+                    screenAlertEnabled: settings.screenAlert,
+                    laneDetectionEnabled: laneEnabled,
+                    minLaneConfidence: minLaneConfidence
+                ),
+                egoSpeedMps: egoSpeedMps,
+                thresholdMeters: requiredSafeDistanceMeters(forSpeedKmh: currentTelemetry.speedKmh, roadType: settings.roadType),
+                now: now
+            )
+
+            objectsToDraw = result.visibleObjects
+            if result.laneTrusted { laneShape = corridor?.overlayShape() }
+
+            emitAlertIfNeeded(result.alert, laneConfidence: laneEnabled ? (corridor?.confidence ?? 0) : 0)
+            publishLaneStatus(enabled: laneEnabled, corridor: corridor, trusted: result.laneTrusted)
         } else {
             storeDetections([], orientation: overlayOrientation)
+            threatAnalyzer.reset()
+            publishLaneStatus(enabled: false, corridor: nil, trusted: false)
         }
 
-        // 3. Render Overlay bằng GPU
         let renderedPixelBuffer = overlayRenderer.renderOverlay(
             on: rawPixelBuffer,
             detectedObjects: objectsToDraw,
             telemetry: currentTelemetry,
-            orientation: overlayOrientation
+            orientation: overlayOrientation,
+            laneOverlay: laneShape
         ) ?? rawPixelBuffer
 
         currentPixelBuffer = renderedPixelBuffer
 
-        // 4. Ghi hình (nếu đang Record)
         if isRecording {
             videoEncoder.encodeFrame(pixelBuffer: renderedPixelBuffer, timeStamp: timeStamp)
         }
 
-        // 5. Cập nhật Flutter Preview
         textureRegistry.textureFrameAvailable(textureId)
     }
 
@@ -485,7 +565,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     func dispose() {
         timestampTimer?.invalidate()
-        motionManager.stopAccelerometerUpdates()
+        motionManager.stopDeviceMotionUpdates()
         locationManager.stopUpdatingLocation()
         videoOutput.setSampleBufferDelegate(nil, queue: nil)
         captureSession.stopRunning()

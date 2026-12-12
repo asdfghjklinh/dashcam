@@ -10,7 +10,11 @@ struct DetectedObject {
     let label: String
     let confidence: Float
     let distanceMeters: Float
-    var isDanger: Bool = false  // Do CameraNativeManager đánh dấu (theo tốc độ hiện tại)
+    var isDanger: Bool = false          // Do VehicleThreatAnalyzer quyết định
+    var id: Int = 0                     // Mã track ổn định theo thời gian
+    var hits: Int = 1                   // Số lần được model xác nhận
+    var ageSeconds: Double = 0
+    var closingSpeedMps: Float? = nil   // >0: đang lại gần; nil: chưa đủ lịch sử
 }
 
 // MARK: - Hằng số & kiểu nội bộ
@@ -31,15 +35,14 @@ private enum InferencePass {
 
 /// Mô tả cách tensor 320x320 được lấy ra từ ảnh đứng thẳng, dùng để ánh xạ ngược box.
 private struct InputMapping {
-    let originX: CGFloat   // Toạ độ pixel (ảnh đứng, gốc trên-trái) của góc trên-trái vùng được lấy mẫu
+    let originX: CGFloat
     let originY: CGFloat
-    let padX: CGFloat      // Viền đệm (pixel tensor) - chỉ có ở letterbox
+    let padX: CGFloat
     let padY: CGFloat
-    let scale: CGFloat     // pixel tensor / pixel ảnh đứng
-    let srcW: CGFloat      // Kích thước ảnh đứng thẳng (pixel)
+    let scale: CGFloat
+    let srcW: CGFloat
     let srcH: CGFloat
-    let coverage: CGRect   // Vùng ảnh đứng (chuẩn hoá) mà lượt này nhìn thấy
-    // Cạnh tensor nào là "vết cắt" bên trong ảnh (không phải rìa ảnh thật)
+    let coverage: CGRect
     let clipLeft: Bool
     let clipRight: Bool
     let clipTop: Bool
@@ -53,7 +56,6 @@ private struct InputMapping {
             || (clipBottom && yMax >= 1 - eps)
     }
 
-    /// Tensor chuẩn hoá [0..1] -> ảnh đứng chuẩn hoá [0..1] (đã trừ pad, chia scale, cộng offset ROI)
     func uprightRect(xMin: CGFloat, yMin: CGFloat, xMax: CGFloat, yMax: CGFloat) -> CGRect {
         let t = CGFloat(detectorInputSize)
         func ux(_ v: CGFloat) -> CGFloat { ((originX + (v * t - padX) / scale) / srcW).clamped(to: 0...1) }
@@ -66,7 +68,7 @@ private struct InputMapping {
 
 private struct DecodeResult {
     var objects: [DetectedObject] = []
-    var clippedHints: [CGRect] = []   // Box bị cắt ở mép ROI: chỉ dùng để giữ track sống, không dùng đo khoảng cách
+    var clippedHints: [CGRect] = []
 }
 
 // MARK: - Toán học dùng chung
@@ -81,14 +83,12 @@ private enum DetectionMath {
         return Float(interArea / unionArea)
     }
 
-    /// Tỉ lệ diện tích của `a` nằm trong `b`
     static func overlapRatio(_ a: CGRect, inside b: CGRect) -> Float {
         let inter = a.intersection(b)
         guard !inter.isNull, a.width > 0, a.height > 0 else { return 0 }
         return Float((inter.width * inter.height) / (a.width * a.height))
     }
 
-    /// NMS tổng quát (dùng cho cả DetectedObject lẫn Track)
     static func suppress<T>(
         _ items: [T],
         iouThreshold: Float,
@@ -106,27 +106,33 @@ private enum DetectionMath {
     }
 }
 
-// MARK: - Tracker chống chập chờn
+// MARK: - Tracker
 
-/// Gộp kết quả của các lượt ROI / full-frame khác nhau theo thời gian, làm mượt box + khoảng cách,
-/// và giữ box thêm một lúc khi model bị hụt vài lượt.
+/// Gộp kết quả các lượt ROI / full-frame theo thời gian, làm mượt, giữ box khi model hụt,
+/// và tính tốc độ lại gần từ lịch sử khoảng cách.
 private final class DetectionTracker {
     private struct Track {
+        let id: Int
         var object: DetectedObject
+        let firstSeen: CFTimeInterval
         var lastSeen: CFTimeInterval
         var misses: Int
+        var hits: Int
+        var history: [(t: CFTimeInterval, d: Float)]
     }
 
     private var tracks: [Track] = []
+    private var nextId = 1
 
     private let matchIoU: Float = 0.30
     private let dedupeIoU: Float = 0.60
-    private let positionAlpha: CGFloat = 0.6      // 1.0 = tin hoàn toàn phép đo mới
+    private let positionAlpha: CGFloat = 0.6
     private let distanceAlpha: Float = 0.5
-    private let holdSeconds: CFTimeInterval = 0.5 // Giữ box tối thiểu khi hụt
+    private let holdSeconds: CFTimeInterval = 0.5
     private let maxMisses = 2
-    private let maxAgeSeconds: CFTimeInterval = 3.0 // Track ngoài vùng nhìn của ROI chỉ được full-frame làm tươi
+    private let maxAgeSeconds: CFTimeInterval = 3.0
     private let maxTracks = 6
+    private let historyWindow: CFTimeInterval = 1.5
     private let distanceStep: Float
 
     init(distanceStep: Float) {
@@ -143,7 +149,6 @@ private final class DetectionTracker {
         coverage: CGRect,
         now: CFTimeInterval
     ) -> [DetectedObject] {
-        // 1. Ghép cặp track <-> detection theo IoU (tham lam, IoU cao trước)
         var pairs: [(track: Int, det: Int, iou: Float)] = []
         for (ti, t) in tracks.enumerated() {
             for (di, d) in detections.enumerated() {
@@ -161,32 +166,34 @@ private final class DetectionTracker {
             tracks[p.track] = blend(tracks[p.track], with: detections[p.det], now: now)
         }
 
-        // 2. Track không ghép được
         for ti in tracks.indices where !matchedTracks.contains(ti) {
             let rect = tracks[ti].object.rect
             if clippedHints.contains(where: { DetectionMath.overlapRatio($0, inside: rect) >= 0.5 }) {
-                // Xe vẫn còn đó nhưng bị cắt mép ROI -> giữ sống, không đổi hình học
                 tracks[ti].lastSeen = now
                 tracks[ti].misses = 0
             } else if coverage.contains(CGPoint(x: rect.midX, y: rect.midY)) {
-                // Lượt này nhìn thấy vùng đó mà không thấy xe -> tính là hụt
                 tracks[ti].misses += 1
             }
-            // Ngoài vùng nhìn của lượt này: không phạt, chờ lượt full-frame
         }
 
-        // 3. Detection mới
         for (di, d) in detections.enumerated() where !matchedDets.contains(di) {
-            tracks.append(Track(object: d, lastSeen: now, misses: 0))
+            tracks.append(Track(
+                id: nextId,
+                object: d,
+                firstSeen: now,
+                lastSeen: now,
+                misses: 0,
+                hits: 1,
+                history: [(now, d.distanceMeters)]
+            ))
+            nextId += 1
         }
 
-        // 4. Hết hạn
         tracks.removeAll { t in
             let age = now - t.lastSeen
             return (t.misses >= maxMisses && age > holdSeconds) || age > maxAgeSeconds
         }
 
-        // 5. Loại track trùng nhau (ROI và full-frame có thể sinh 2 track cho cùng 1 xe)
         tracks = DetectionMath.suppress(
             tracks,
             iouThreshold: dedupeIoU,
@@ -195,13 +202,18 @@ private final class DetectionTracker {
             score: { $0.object.confidence }
         )
 
-        return tracks.map {
-            DetectedObject(
-                rect: $0.object.rect,
-                label: $0.object.label,
-                confidence: $0.object.confidence,
-                distanceMeters: quantize($0.object.distanceMeters)
+        return tracks.map { t in
+            var o = DetectedObject(
+                rect: t.object.rect,
+                label: t.object.label,
+                confidence: t.object.confidence,
+                distanceMeters: quantize(t.object.distanceMeters)
             )
+            o.id = t.id
+            o.hits = t.hits
+            o.ageSeconds = now - t.firstSeen
+            o.closingSpeedMps = closingSpeed(t.history)
+            return o
         }
     }
 
@@ -216,11 +228,35 @@ private final class DetectionTracker {
             height: o.height + (n.height - o.height) * a
         )
         let dist = track.object.distanceMeters + (det.distanceMeters - track.object.distanceMeters) * distanceAlpha
-        return Track(
-            object: DetectedObject(rect: rect, label: det.label, confidence: det.confidence, distanceMeters: dist),
-            lastSeen: now,
-            misses: 0
-        )
+
+        var t = track
+        t.object = DetectedObject(rect: rect, label: det.label, confidence: det.confidence, distanceMeters: dist)
+        t.lastSeen = now
+        t.misses = 0
+        t.hits += 1
+        t.history.append((now, dist))
+        t.history.removeAll { now - $0.t > historyWindow }
+        return t
+    }
+
+    /// Độ dốc hồi quy tuyến tính của khoảng cách theo thời gian (m/s), dương khi đang lại gần.
+    private func closingSpeed(_ history: [(t: CFTimeInterval, d: Float)]) -> Float? {
+        guard history.count >= 3, let first = history.first, let last = history.last,
+              last.t - first.t >= 0.5 else { return nil }
+
+        let n = Double(history.count)
+        var sumT = 0.0, sumD = 0.0, sumTT = 0.0, sumTD = 0.0
+        for h in history {
+            let t = h.t - first.t
+            let d = Double(h.d)
+            sumT += t
+            sumD += d
+            sumTT += t * t
+            sumTD += t * d
+        }
+        let denom = n * sumTT - sumT * sumT
+        guard abs(denom) > 1e-6 else { return nil }
+        return Float(-((n * sumTD - sumT * sumD) / denom))
     }
 
     private func quantize(_ meters: Float) -> Float {
@@ -234,9 +270,13 @@ private final class DetectionTracker {
 class TFLiteDetector {
     private var interpreter: Interpreter?
 
-    /// Trả về danh sách xe (toạ độ ảnh đứng chuẩn hoá) kèm hướng đã dùng để detect.
-    /// Người nhận phải so khớp hướng này với hướng hiện tại trước khi vẽ.
+    /// Danh sách track (toạ độ ảnh đứng chuẩn hoá) kèm hướng đã dùng để detect.
     var onObjectsDetected: (([DetectedObject], AVCaptureVideoOrientation) -> Void)?
+
+    /// Nửa bề rộng "cổng thô" quanh trục đường (mét). Chỉ để loại vật thể vô lý (xa hai bên, trên trời).
+    /// Việc xác định cùng làn / khác làn do LaneEstimator + VehicleThreatAnalyzer đảm nhiệm.
+    /// Khi có nhận diện làn: ~6.5 (thấy cả làn bên cạnh). Khi tắt: ~3.0.
+    var corridorGateHalfWidthMeters: CGFloat = 3.0
 
     private let processingQueue = DispatchQueue(label: "com.dashcam.tflite.processing", qos: .userInitiated)
     private let stateLock = NSLock()
@@ -250,33 +290,32 @@ class TFLiteDetector {
     private static let vehicleClasses: [(id: Int, label: String)] = [
         (2, "Car"), (3, "Motorcycle"), (5, "Bus"), (7, "Truck")
     ]
+    private let isVehicleClass: [Bool] = (0..<90).map { [2, 3, 5, 7].contains($0) }
+
+    // Chống nhầm biển báo / cổng vòm
+    private let largeBoxWidthFraction: CGFloat = 0.40
+    private let largeBoxMinScore: Float = 0.50
+    private let minPixelAspect: CGFloat = 0.30
+    private let maxPixelAspect: CGFloat = 3.2
 
     // ROI vuông + full-frame xen kẽ
     private let roiCenterX: CGFloat = 0.5
-    private let roiCenterY: CGFloat = 0.58   // >0.5: dịch ROI xuống thấp (bỏ bớt trời)
-    private let fullFrameEvery = 4           // Cứ 4 lượt inference thì 1 lượt full-frame (lượt đầu luôn là full-frame)
+    private let roiCenterY: CGFloat = 0.58
+    private let fullFrameEvery = 4
     private var inferenceCount = 0
     private var lastOrientation: AVCaptureVideoOrientation?
 
     // Khoảng cách
-    private let distanceStepMeters: Float = 0.5   // 1.0 / 2.0 / 5.0 nếu muốn thô hơn
-    private let focalLengthFactor: CGFloat = 0.85 // Hiệu chuẩn theo CẠNH DÀI của ảnh (không đổi theo hướng)
+    private let distanceStepMeters: Float = 0.5
     private let realVehicleHeightMeters: CGFloat = 1.55
     private let maxTrackingDistanceMeters: Float = 115.0
 
-    // Bộ lọc làn đường (toạ độ pixel, độc lập tỉ lệ khung hình)
-    private let vanishingX: CGFloat = 0.52               // Lái xe bên phải: lệch nhẹ sang phải
-    private let vanishingYPortrait: CGFloat = 0.32       // Đường chân trời (chuẩn hoá theo chiều cao ảnh đứng)
-    private let vanishingYLandscape: CGFloat = 0.45      // Cần hiệu chuẩn theo vị trí gắn máy thực tế
-    private let laneHalfWidthMeters: CGFloat = 1.9
-    private let cameraHeightMeters: CGFloat = 1.4
-    private let minHalfWidthFraction: CGFloat = 0.06     // Nửa bề rộng tối thiểu (theo chiều rộng ảnh) tại đường chân trời
+    // Cổng hình học
+    private let minHalfWidthFraction: CGFloat = 0.06
     private let minDyBelowHorizonFraction: CGFloat = 0.03
-    private var laneSlope: CGFloat { laneHalfWidthMeters / cameraHeightMeters }
 
     private let tracker: DetectionTracker
 
-    // Buffer dùng lại giữa các lượt
     private var rgbFloatBuffer = [Float32](repeating: 0, count: detectorInputSize * detectorInputSize * 3)
     private var inputPixelBuffer: CVPixelBuffer?
     private let blackBackground = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1))
@@ -285,7 +324,6 @@ class TFLiteDetector {
 
     private lazy var anchors: [AnchorBox] = Self.generateEfficientDetAnchors()
 
-    /// Bật để ghi ảnh 320x320 thực tế đưa vào model ra thư mục tmp (kiểm tra hướng/ROI).
     private static let debugDumpInput = false
 
     private let ciContext: CIContext = {
@@ -405,7 +443,6 @@ class TFLiteDetector {
     private func runInference(on pixelBuffer: CVPixelBuffer, orientation: AVCaptureVideoOrientation) {
         guard let interpreter = interpreter else { return }
 
-        // Đổi hướng: kết quả cũ không còn ý nghĩa -> xoá track, lượt tiếp theo là full-frame
         if orientation != lastOrientation {
             tracker.reset()
             inferenceCount = 0
@@ -424,7 +461,7 @@ class TFLiteDetector {
 
             let scores = try interpreter.output(at: 0).data
             let boxes = try interpreter.output(at: 1).data
-            let isLandscape = (orientation == .landscapeLeft || orientation == .landscapeRight)
+            let isLandscape = FrameGeometry.isLandscape(orientation)
 
             let decoded = decode(scores: scores, boxes: boxes, mapping: prepared.mapping, isLandscape: isLandscape)
             let tracked = tracker.update(
@@ -441,24 +478,6 @@ class TFLiteDetector {
 
     // MARK: Tiền xử lý ảnh
 
-    /// Xoay buffer (luôn ở hướng portrait) về ảnh "đứng thẳng" đúng với hướng người dùng đang cầm máy.
-    private func orientedCIImage(from pixelBuffer: CVPixelBuffer, orientation: AVCaptureVideoOrientation) -> CIImage {
-        let base = CIImage(cvPixelBuffer: pixelBuffer)
-        let rotated: CIImage
-
-        switch orientation {
-        case .landscapeRight:
-            rotated = base.transformed(by: CGAffineTransform(rotationAngle: -.pi / 2))
-        case .landscapeLeft:
-            rotated = base.transformed(by: CGAffineTransform(rotationAngle: .pi / 2))
-        default:
-            rotated = base
-        }
-
-        let origin = rotated.extent.origin
-        return rotated.transformed(by: CGAffineTransform(translationX: -origin.x, y: -origin.y))
-    }
-
     private func prepareInput(
         from pixelBuffer: CVPixelBuffer,
         orientation: AVCaptureVideoOrientation,
@@ -466,7 +485,7 @@ class TFLiteDetector {
     ) -> (data: Data, mapping: InputMapping)? {
         guard let inputBuffer = inputPixelBuffer else { return nil }
 
-        let oriented = orientedCIImage(from: pixelBuffer, orientation: orientation)
+        let oriented = FrameGeometry.uprightImage(from: pixelBuffer, orientation: orientation)
         let srcW = max(1.0, oriented.extent.width)
         let srcH = max(1.0, oriented.extent.height)
         let target = CGFloat(detectorInputSize)
@@ -476,11 +495,10 @@ class TFLiteDetector {
 
         switch pass {
         case .roi:
-            // Hình vuông cạnh = cạnh ngắn, cắt quanh (roiCenterX, roiCenterY), co đều về 320x320 (không méo, không viền)
             let side = min(srcW, srcH)
             let x0 = ((srcW - side) * roiCenterX).rounded().clamped(to: 0...(srcW - side))
             let yTop = ((srcH - side) * roiCenterY).rounded().clamped(to: 0...(srcH - side))
-            let ciY = srcH - yTop - side                  // CIImage gốc dưới-trái
+            let ciY = srcH - yTop - side
             let s = target / side
 
             finalImage = oriented
@@ -501,7 +519,6 @@ class TFLiteDetector {
             )
 
         case .fullFrame:
-            // Letterbox: giữ tỉ lệ, nền đen
             let s = min(target / srcW, target / srcH)
             let offsetX = (target - srcW * s) * 0.5
             let offsetY = (target - srcH * s) * 0.5
@@ -521,7 +538,6 @@ class TFLiteDetector {
             )
         }
 
-        // Render thẳng vào buffer 320x320 BGRA dùng lại (không qua CGImage/CGContext)
         ciContext.render(
             finalImage,
             to: inputBuffer,
@@ -534,7 +550,6 @@ class TFLiteDetector {
         return (data, mapping)
     }
 
-    /// BGRA 8-bit -> RGB Float32 [0..1]
     private func rgbFloatData(from buffer: CVPixelBuffer) -> Data? {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -551,9 +566,9 @@ class TFLiteDetector {
                 var o = y * size * 3
                 for x in 0..<size {
                     let p = row + x * 4
-                    out[o + 0] = Float32(p[2]) * inv255  // R
-                    out[o + 1] = Float32(p[1]) * inv255  // G
-                    out[o + 2] = Float32(p[0]) * inv255  // B
+                    out[o + 0] = Float32(p[2]) * inv255
+                    out[o + 1] = Float32(p[1]) * inv255
+                    out[o + 2] = Float32(p[0]) * inv255
                     o += 3
                 }
             }
@@ -600,7 +615,7 @@ class TFLiteDetector {
                     var bestScore: Float = 0
                     var bestLabel: String?
 
-                    // Chỉ xét các lớp phương tiện (nhanh hơn ~20 lần so với duyệt cả 90 lớp)
+                    // Bước rẻ: chỉ 4 lớp phương tiện
                     for v in Self.vehicleClasses {
                         let sc = normalizeScore(s[sBase + v.id])
                         if sc > bestScore {
@@ -609,6 +624,17 @@ class TFLiteDetector {
                         }
                     }
                     guard bestScore >= confidenceThreshold, let label = bestLabel else { continue }
+
+                    // Cạnh tranh lớp: chỉ với số rất ít anchor vượt ngưỡng mới quét 86 lớp còn lại.
+                    // Nếu biển báo / đèn giao thông / người... có điểm cao hơn thì đây không phải xe.
+                    var lostToOtherClass = false
+                    for cls in 0..<numClasses where !isVehicleClass[cls] {
+                        if normalizeScore(s[sBase + cls]) > bestScore {
+                            lostToOtherClass = true
+                            break
+                        }
+                    }
+                    if lostToOtherClass { continue }
 
                     let bBase = a * 4
                     let ty = b[bBase + 0].clamped(to: -4.0...4.0)
@@ -629,18 +655,23 @@ class TFLiteDetector {
 
                     let rect = mapping.uprightRect(xMin: xMin, yMin: yMin, xMax: xMax, yMax: yMax)
 
-                    // Box chạm mép bị cắt của ROI: chiều cao không đáng tin -> không đo khoảng cách
                     if mapping.touchesClippedEdge(xMin: xMin, yMin: yMin, xMax: xMax, yMax: yMax) {
                         if rect.width > 0.02, rect.height > 0.02 { result.clippedHints.append(rect) }
                         continue
                     }
 
-                    // Lọc box nhiễu quá nhỏ hoặc tràn khung
                     guard rect.width > 0.025, rect.height > 0.025,
                           !(rect.width > 0.90 && rect.height > 0.90) else { continue }
 
+                    // Hình dạng: đuôi xe không quá bẹt/quá cao (cổng vòm, biển cổng chữ H)
+                    let pixelAspect = (rect.width * mapping.srcW) / max(1, rect.height * mapping.srcH)
+                    guard pixelAspect >= minPixelAspect, pixelAspect <= maxPixelAspect else { continue }
+
+                    // Box rộng bất thường (biển vuông to, miệng hầm) phải có điểm cao hơn
+                    if rect.width > largeBoxWidthFraction, bestScore < largeBoxMinScore { continue }
+
                     guard !isOwnDashboardOrHood(rect),
-                          isInSameDirectionLane(rect, srcW: mapping.srcW, srcH: mapping.srcH, isLandscape: isLandscape)
+                          isInsideCorridorGate(rect, srcW: mapping.srcW, srcH: mapping.srcH, isLandscape: isLandscape)
                     else { continue }
 
                     let distance = estimateDistanceMeters(rect: rect, label: label, srcW: mapping.srcW, srcH: mapping.srcH)
@@ -668,32 +699,28 @@ class TFLiteDetector {
 
     // MARK: Bộ lọc hình học
 
-    /// Loại taplo / capô xe của chính mình (sát đáy khung hình đứng)
     private func isOwnDashboardOrHood(_ rect: CGRect) -> Bool {
         (rect.maxY > 0.90 && rect.width > 0.65) || rect.minY > 0.86
     }
 
-    /// Hành lang làn đường hình phễu tính bằng pixel quanh điểm triệt tiêu:
-    /// nửa bề rộng = minHalf + (khoảng cách dưới đường chân trời) * (nửa làn / độ cao camera).
-    /// Không phụ thuộc tỉ lệ khung hình nên dùng chung cho dọc và ngang.
-    private func isInSameDirectionLane(_ rect: CGRect, srcW: CGFloat, srcH: CGFloat, isLandscape: Bool) -> Bool {
+    /// Cổng thô hình phễu theo pixel quanh điểm triệt tiêu (độc lập tỉ lệ khung hình).
+    private func isInsideCorridorGate(_ rect: CGRect, srcW: CGFloat, srcH: CGFloat, isLandscape: Bool) -> Bool {
         guard rect.maxY <= 0.95 else { return false }
 
-        let horizonY = (isLandscape ? vanishingYLandscape : vanishingYPortrait) * srcH
-        let dy = rect.maxY * srcH - horizonY            // Điểm chạm mặt đường phải nằm dưới đường chân trời
+        let horizonY = CameraCalibration.vanishingY(landscape: isLandscape) * srcH
+        let dy = rect.maxY * srcH - horizonY
         guard dy >= minDyBelowHorizonFraction * srcH else { return false }
 
-        let px = rect.midX * srcW
-        let halfWidth = minHalfWidthFraction * srcW + dy * laneSlope
-        return abs(px - vanishingX * srcW) <= halfWidth
+        let slope = corridorGateHalfWidthMeters / CameraCalibration.cameraHeightMeters
+        let halfWidth = minHalfWidthFraction * srcW + dy * slope
+        return abs(rect.midX * srcW - CameraCalibration.vanishingX * srcW) <= halfWidth
     }
 
-    /// Pinhole: d = (H_thực * f) / h_px. Chuẩn hoá chiều cao box theo CẠNH DÀI của ảnh
-    /// nên cùng một xe cho cùng một khoảng cách dù cầm dọc hay ngang.
+    /// Pinhole, chuẩn hoá theo cạnh dài của ảnh nên không phụ thuộc hướng dọc/ngang.
     private func estimateDistanceMeters(rect: CGRect, label: String, srcW: CGFloat, srcH: CGFloat) -> Float {
         let heightNormLong = max(0.015, rect.height * srcH / max(srcW, srcH))
         let objectHeight: CGFloat = (label == "Bus" || label == "Truck") ? 2.8 : realVehicleHeightMeters
-        let raw = (focalLengthFactor * objectHeight) / heightNormLong
+        let raw = (CameraCalibration.focalLengthFactor * objectHeight) / heightNormLong
         guard raw.isFinite else { return 50.0 }
         return Float(max(1.0, min(raw, 150.0)))
     }
