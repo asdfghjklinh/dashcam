@@ -3,8 +3,8 @@
 import 'package:flutter/material.dart';
 import '../../../settings/providers/provider_settings.dart';
 
-class WidgetQuickDashcamSettings extends StatelessWidget {
-  const WidgetQuickDashcamSettings({super.key});
+class WidgetQuickSettings extends StatelessWidget {
+  const WidgetQuickSettings({super.key});
 
   static void show(BuildContext context) {
     showModalBottomSheet(
@@ -13,7 +13,7 @@ class WidgetQuickDashcamSettings extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (_) => const WidgetQuickDashcamSettings(),
+      builder: (_) => const WidgetQuickSettings(),
     );
   }
 

@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:dashcam/zdebug/debug_screen.dart';
-import '../../../../zdebug/debug_provider.dart';
+import 'package:dashcam/z_debug/debug_screen.dart';
+import '../../../../z_debug/debug_provider.dart';
 import '../../../settings/providers/provider_settings.dart';
 import '../services/thumbnail_service.dart';
 

@@ -1,3 +1,5 @@
+// File: lib/z_debug/debug_provider.dart
+
 import 'dart:async';
 import 'dart:io';
 

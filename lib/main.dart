@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:dashcam/core/services/service_orientation.dart';
 import 'package:dashcam/features/settings/providers/provider_settings.dart';
 import 'features/dashcam/presentation/screens/screen_main_tab.dart';
-import 'package:dashcam/zdebug/debug_provider.dart';
+import 'package:dashcam/z_debug/debug_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

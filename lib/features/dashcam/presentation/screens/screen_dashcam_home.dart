@@ -8,6 +8,7 @@ import 'package:dashcam/features/settings/providers/provider_settings.dart';
 
 import '../../controllers/controller_dashcam_native.dart';
 import '../widgets/widget_camera_controls.dart';
+import '../widgets/widget_quick_settings.dart';
 import '../widgets/widget_video_album_sheet.dart';
 import 'screen_fullscreen.dart';
 import '../../../ads/presentation/widgets/widget_banner_ad.dart';
@@ -50,6 +51,14 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
     }
   }
 
+  void _quickSettings(BuildContext context) {
+    WidgetQuickSettings.show(context);
+  }
+
+  // TODO: gọi callback này ngay lập tức khi phát hiện (_settings != currentSettings)
+  // Sẽ làm gọi hàm này ngay mỗi khi có 1 settings thay đổi, sẽ làm gọi lặp đi lặp lại nhiều lần
+  // TODO: sau khi WidgetQuickSettings biến mất, thì mới gọi hàm _onSettingsChanged 1 lần duy nhất
+  // chuuyển hàm show thành Future
   void _onSettingsChanged() {
     final settings = _settings;
     if (settings == null || _textureId == null) return;
@@ -133,8 +142,8 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.black),
-            onPressed: _initCamera,
+            icon: const Icon(Icons.settings_brightness_outlined, color: Colors.black),
+            onPressed: () => _quickSettings(context),
           ),
         ],
       ),
@@ -159,7 +168,7 @@ class _ScreenDashcamHomeState extends State<ScreenDashcamHome> {
                 WidgetCameraControls(
                   isRecording: _isRecording,
                   onRecordTap: _toggleRecord,
-                  quarterTurns: quarterTurns,
+                  // quarterTurns: quarterTurns,
                   onFullscreenTap: _openFullscreenCamera,
                 ),
               ],

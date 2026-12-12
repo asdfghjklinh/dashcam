@@ -62,18 +62,18 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
 
   @override
   Widget build(BuildContext context) {
-    final int quarterTurns = OrientationScope.of(context).quarterTurns;
+    // final int quarterTurns = OrientationScope.of(context).quarterTurns;
 
     Alignment mainBtnAlignment = Alignment.bottomCenter;
     Alignment exitAlignment = Alignment.bottomRight;
 
-    if (quarterTurns == 1) {
-      mainBtnAlignment = Alignment.centerLeft;
-      exitAlignment = Alignment.bottomLeft;
-    } else if (quarterTurns == 3) {
-      mainBtnAlignment = Alignment.centerRight;
-      exitAlignment = Alignment.topRight;
-    }
+    // if (quarterTurns == 1) {
+    //   mainBtnAlignment = Alignment.centerLeft;
+    //   exitAlignment = Alignment.bottomLeft;
+    // } else if (quarterTurns == 3) {
+    //   mainBtnAlignment = Alignment.centerRight;
+    //   exitAlignment = Alignment.topRight;
+    // }
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -89,7 +89,9 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                   if (widget.mode == FullscreenMode.camera)
                     _buildCameraView()
                   else
-                    _buildPlaybackView(quarterTurns),
+                    // _buildPlaybackView(quarterTurns),
+                    _buildPlaybackView(),
+
 
                   // Nút Record / Play-Pause
                   AnimatedAlign(
@@ -121,9 +123,10 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                           ),
                         ),
                       )
-                          : RotatedBox(
-                        quarterTurns: quarterTurns,
-                        child: IconButton(
+                        //   : RotatedBox(
+                        // quarterTurns: quarterTurns,
+                        // child: IconButton(
+                      : IconButton(
                           iconSize: 48,
                           icon: Icon(
                             _videoController?.value.isPlaying ?? false
@@ -141,7 +144,7 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                             });
                           },
                         ),
-                      ),
+                      // ),
                     ),
                   ),
 
@@ -151,8 +154,8 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                     alignment: exitAlignment,
                     child: Padding(
                       padding: const EdgeInsets.all(12.0),
-                      child: RotatedBox(
-                        quarterTurns: quarterTurns,
+                      // child: RotatedBox(
+                      //   quarterTurns: quarterTurns,
                         child: IconButton(
                           icon: const Icon(
                             Icons.fullscreen_exit,
@@ -161,7 +164,7 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
                           ),
                           onPressed: () => Navigator.pop(context),
                         ),
-                      ),
+                      // ),
                     ),
                   ),
                 ],
@@ -186,14 +189,15 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
         : const Center(child: CircularProgressIndicator(color: Colors.white));
   }
 
-  Widget _buildPlaybackView(int quarterTurns) {
+  Widget _buildPlaybackView() {
+// Widget _buildPlaybackView(int quarterTurns) {
     if (!_isVideoInitialized || _videoController == null) {
       return const Center(child: CircularProgressIndicator(color: Colors.white));
     }
 
     return Center(
-      child: RotatedBox(
-        quarterTurns: quarterTurns,
+      // child: RotatedBox(
+      //   quarterTurns: quarterTurns,
         child: FittedBox(
           fit: BoxFit.contain,
           child: SizedBox(
@@ -205,7 +209,7 @@ class _ScreenFullscreenState extends State<ScreenFullscreen> {
             ),
           ),
         ),
-      ),
+      // ),
     );
   }
 }

@@ -45,8 +45,10 @@ class ControllerDashcamNative {
   static Future<void> updateSettings(ProviderSettings settings) async {
     try {
       await _channel.invokeMethod('updateSettings', _buildSettingsPayload(settings));
-    } catch (e) {
-      debugPrint('❌ [ControllerDashcamNative] updateSettings lỗi: $e');
+    } on MissingPluginException catch (e, st) {
+      debugPrint('❌ [ControllerNative] MissingPluginException: $e\n$st');
+    } catch (e, st) {
+      debugPrint('❌ [ControllerNative] updateSettings lỗi: $e\n$st');
     }
   }
 
