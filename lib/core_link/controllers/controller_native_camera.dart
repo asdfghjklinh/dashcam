@@ -18,7 +18,7 @@ class ControllerNativeCamera {
   static Map<String, dynamic> _buildSettingsPayload(ProviderSettings settings) {
     return {
       'videoResolution': settings.videoResolution.key, // '720p', '1080p', '4k'
-      'screenOrientation': settings.screenOrientation.key, // 'portrait', 'landscape', 'auto'
+      'appOrientation': settings.appOrientation.key, // 'portrait', 'landscape', 'auto'
       'appName': 'Dashcam',
       'speedUnit': settings.speedUnit.key, // 'kmh', 'mph'
       'frontVehicleDetection': settings.frontVehicleDetection,
@@ -27,7 +27,7 @@ class ControllerNativeCamera {
       'alertDistanceMeters': _resolveAlertDistanceMeters(settings),
       'screenAlert': settings.screenAlert,
       'soundAlert': settings.soundAlert,
-      'aiDetectionFrequency': settings.aiDetectionFrequency.key,
+      'aiDetectCar': settings.aiDetectCar.key,
     };
   }
 

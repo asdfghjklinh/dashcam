@@ -10,31 +10,31 @@ class ServiceMngOrientation extends ChangeNotifier {
   StreamSubscription<AccelerometerEvent>? _subscription;
 
   int _quarterTurns = 0;
-  AppScreenOrientation? _lastOrientation;
+  AppOrientation? _lastOrientation;
 
   int get quarterTurns => _quarterTurns;
 
   ServiceMngOrientation({required this.settings}) {
-    _lastOrientation = settings.screenOrientation;
-    _applyOrientationMode(settings.screenOrientation);
+    _lastOrientation = settings.appOrientation;
+    _applyOrientationMode(settings.appOrientation);
     settings.addListener(_onSettingsChanged);
     _startListening();
   }
 
   void _onSettingsChanged() {
-    final current = settings.screenOrientation;
+    final current = settings.appOrientation;
     if (current == _lastOrientation) return;
     _lastOrientation = current;
     _applyOrientationMode(current);
   }
 
-  void _applyOrientationMode(AppScreenOrientation orientation) {
-    if (orientation == AppScreenOrientation.portrait) {
+  void _applyOrientationMode(AppOrientation orientation) {
+    if (orientation == AppOrientation.portrait) {
       if (_quarterTurns != 0) {
         _quarterTurns = 0;
         notifyListeners();
       }
-    } else if (orientation == AppScreenOrientation.landscape) {
+    } else if (orientation == AppOrientation.landscape) {
       if (_quarterTurns != 1 && _quarterTurns != 3) {
         _quarterTurns = 1;
         notifyListeners();
@@ -45,10 +45,10 @@ class ServiceMngOrientation extends ChangeNotifier {
   void _startListening() {
     _subscription?.cancel();
     _subscription = accelerometerEventStream().listen((AccelerometerEvent event) {
-      final orientation = settings.screenOrientation;
+      final orientation = settings.appOrientation;
 
       // Khi cài đặt Dọc: không dùng cảm biến, không vẽ lại
-      if (orientation == AppScreenOrientation.portrait) return;
+      if (orientation == AppOrientation.portrait) return;
 
       int? detected;
       if (event.x > 6.0) {
@@ -63,7 +63,7 @@ class ServiceMngOrientation extends ChangeNotifier {
 
       if (detected == null) return;
 
-      if (orientation == AppScreenOrientation.landscape) {
+      if (orientation == AppOrientation.landscape) {
         // Chỉ vẽ lại khi đổi giữa Ngang trái (1) và Ngang phải (3); bỏ qua Dọc
         if ((detected == 1 || detected == 3) && detected != _quarterTurns) {
           _quarterTurns = detected;

@@ -1,6 +1,7 @@
 // File: lib/app/settings/screen_settings.dart
 
 import 'package:flutter/material.dart';
+import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
 import 'package:dashcam/core_link/widgets/widget_rotated_dropdown.dart';
@@ -16,15 +17,7 @@ class ScreenSettings extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text(
-          'Settings',
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-        ),
-      ),
+      appBar: MyAppBar(title: 'Settings'),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final width = isLandscape ? constraints.maxHeight : constraints.maxWidth;
@@ -44,10 +37,10 @@ class ScreenSettings extends StatelessWidget {
                       children: [
                         ListTile(
                           title: const Text('Hướng màn hình'),
-                          subtitle: Text(settings.screenOrientation.label),
-                          trailing: WidgetRotatedDropdown<AppScreenOrientation>(
-                            value: settings.screenOrientation,
-                            items: AppScreenOrientation.values,
+                          subtitle: Text(settings.appOrientation.label),
+                          trailing: WidgetRotatedDropdown<AppOrientation>(
+                            value: settings.appOrientation,
+                            items: AppOrientation.values,
                             labelBuilder: (opt) => opt.label,
                             quarterTurns: quarterTurns,
                             onChanged: settings.setScreenOrientation,
@@ -57,9 +50,9 @@ class ScreenSettings extends StatelessWidget {
                         ListTile(
                           title: const Text('Độ phân giải video'),
                           subtitle: Text(settings.videoResolution.label),
-                          trailing: WidgetRotatedDropdown<VideoResolutionOption>(
+                          trailing: WidgetRotatedDropdown<VideoResolution>(
                             value: settings.videoResolution,
-                            items: VideoResolutionOption.values,
+                            items: VideoResolution.values,
                             labelBuilder: (res) => res.label,
                             quarterTurns: quarterTurns,
                             onChanged: settings.setVideoResolution,
@@ -88,14 +81,14 @@ class ScreenSettings extends StatelessWidget {
                         ListTile(
                           title: const Text('Tần suất nhận diện AI'),
                           subtitle: Text(
-                            '${settings.aiDetectionFrequency.label} • Mặc định tối ưu cho quay 3–4 giờ',
+                            '${settings.aiDetectCar.label} • Mặc định tối ưu cho quay 3–4 giờ',
                           ),
-                          trailing: WidgetRotatedDropdown<AiDetectionFrequencyOption>(
-                            value: settings.aiDetectionFrequency,
-                            items: AiDetectionFrequencyOption.values,
+                          trailing: WidgetRotatedDropdown<AiDetectCar>(
+                            value: settings.aiDetectCar,
+                            items: AiDetectCar.values,
                             labelBuilder: (opt) => opt.label,
                             quarterTurns: quarterTurns,
-                            onChanged: settings.setAiDetectionFrequency,
+                            onChanged: settings.setAiDetectCar,
                           ),
                         ),
                         const Divider(height: 1),

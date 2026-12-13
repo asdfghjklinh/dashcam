@@ -2,14 +2,17 @@
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
 
 import 'package:dashcam/core_link/controllers/controller_native_camera.dart';
 import 'package:dashcam/core_link/widgets/widget_camera_controls.dart';
-import 'package:dashcam/app/settings/widget_quick_settings.dart';
 import 'package:dashcam/app/home/screen_fullscreen.dart';
 
 import 'package:dashcam/core_link/ads/widget_banner_ad.dart';
+
+import 'package:dashcam/app/settings/app_mng.dart';
+
 
 class ScreenHome extends StatefulWidget {
   const ScreenHome({super.key});
@@ -33,6 +36,7 @@ class _ScreenHomeState extends State<ScreenHome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    AppMng.init(context);
     final currentSettings = SettingsScope.of(context);
     if (_settings != currentSettings) {
       _settings?.removeListener(_onSettingsChanged);
@@ -44,10 +48,6 @@ class _ScreenHomeState extends State<ScreenHome> {
       _isCameraInitialized = true;
       _initCamera();
     }
-  }
-
-  void _quickSettings(BuildContext context) {
-    WidgetQuickSettings.show(context);
   }
 
   // TODO: gọi callback này ngay lập tức khi phát hiện (_settings != currentSettings)
@@ -108,28 +108,14 @@ class _ScreenHomeState extends State<ScreenHome> {
     final double cameraHeight = screenHeight * 0.70;
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text(
-          'Dashcam',
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_brightness_outlined, color: Colors.black),
-            onPressed: () => _quickSettings(context),
-          ),
-        ],
-      ),
+      appBar: MyAppBar(title: 'aDashcam'),
       body: Column(
         children: [
           Container(
             // TODO: tính chiều cao AppBar, TabBar rồi tính ra giá trị height
             height: cameraHeight,
             width: double.infinity,
-            color: Colors.blue,
+            // color: Colors.green,
             child: Stack(
               children: [
                 if (_textureId != null)

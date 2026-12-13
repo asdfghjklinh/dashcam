@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
-import 'package:dashcam/app/home/screen_tab_bar.dart';
+import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/core_link/z_debug/debug_provider.dart';
 
 void main() async {
@@ -44,7 +44,7 @@ class DashcamApp extends StatelessWidget {
       theme: ThemeData.light().copyWith(
         scaffoldBackgroundColor: Colors.black,
       ),
-      home: const ScreenTabBar(),
+      home: const MyTabBar(),
     );
   }
 }

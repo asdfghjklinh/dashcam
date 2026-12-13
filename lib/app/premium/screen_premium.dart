@@ -1,8 +1,9 @@
 // File: lib/app/premium/screen_premium.dart
 
 import 'package:flutter/material.dart';
+import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/core_link/services/service_mng_orientation.dart';
-import '../../core_link/iap/service_iap.dart';
+import 'package:dashcam/core_link/iap/service_iap.dart';
 
 class ScreenPremium extends StatelessWidget {
   const ScreenPremium({super.key});
@@ -13,15 +14,7 @@ class ScreenPremium extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text(
-          'Premium',
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-        ),
-      ),
+      appBar: MyAppBar(title: 'Premium'),
       body: Center(
         child: RotatedBox(
           quarterTurns: quarterTurns,

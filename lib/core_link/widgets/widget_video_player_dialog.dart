@@ -72,7 +72,7 @@ class _WidgetVideoPlayerDialogState extends State<WidgetVideoPlayerDialog> {
                 width: double.infinity,
                 child: Icon(
                   _controller.value.isPlaying ? Icons.pause_circle_outline : Icons.play_circle_outline,
-                  color: Colors.white.withOpacity(0.7),
+                  color: Colors.white.withValues(alpha: 0.7),
                   size: 64,
                 ),
               ),

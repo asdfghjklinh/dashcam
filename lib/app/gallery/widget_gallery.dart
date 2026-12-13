@@ -1,4 +1,4 @@
-// File: lib/app/gallery/widget_video_album_sheet.dart
+// File: lib/app/gallery/widget_gallery.dart
 
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -29,8 +29,8 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   bool _isSelectMode = false;
   final Set<String> _selectedPaths = {};
 
-  final double minThumbSize = ProviderSettings.minThumbnailSize;
-  final double maxThumbSize = ProviderSettings.maxThumbnailSize;
+  final double minThumbSize = ProviderSettings.thumbSizeMin;
+  final double maxThumbSize = ProviderSettings.thumbSizeMax;
 
   void _zoomIn(ProviderSettings settings) {
     if (settings.thumbnailSize < maxThumbSize) {
@@ -64,7 +64,13 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   Future<void> _shareSelectedVideos() async {
     if (_selectedPaths.isEmpty) return;
     final xFiles = _selectedPaths.map((path) => XFile(path)).toList();
-    await Share.shareXFiles(xFiles, text: 'Video từ Dashcam');
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: xFiles,
+        text: 'Video từ Dashcam',
+      ),
+    );
   }
 
   Future<void> _deleteSelectedVideos() async {
@@ -179,7 +185,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
 
               PopupMenuButton<SortOrder>(
                 icon: const Icon(Icons.swap_vert, size: 20, color: Colors.blue),
-                onSelected: (order) => settings.setGallerySortOrder(order),
+                onSelected: (order) => settings.setSortOrder(order),
                 itemBuilder: (context) => [
                   PopupMenuItem(
                     value: SortOrder.newestFirst,

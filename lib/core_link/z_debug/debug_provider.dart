@@ -32,8 +32,8 @@ class DebugProvider {
   DebugProvider._();
   static final DebugProvider instance = DebugProvider._();
 
-  static const String _dartLogFileName = 'zdebug_dart.log';
-  static const String _iosLogFileName = 'zdebug_ios.log';
+  static const String _dartLogFileName = 'z_debug_dart.log';
+  static const String _iosLogFileName = 'z_debug_ios.log';
   static const String _separator = '|||';
 
   Directory? _docDir;

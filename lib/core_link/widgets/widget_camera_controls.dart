@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:dashcam/app/settings/widget_quick_settings.dart';
+
 class WidgetCameraControls extends StatelessWidget {
   final bool isRecording;
   final VoidCallback onRecordTap;
@@ -14,20 +16,22 @@ class WidgetCameraControls extends StatelessWidget {
     required this.onFullscreenTap,
   });
 
+  void _quickSettings(BuildContext context) {
+    WidgetQuickSettings.show(context);
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Ánh xạ lại Alignment chính xác theo hướng hạ xuống CẠNH DƯỚI thực tế của điện thoại
-    Alignment recordAlignment = Alignment.bottomCenter;
-    Alignment fullscreenAlignment = Alignment.bottomRight;
+    const double paddingRecord = 12.0; // Padding nút quay phim với cạnh dưới
+    const double paddingFullscreen = 8.0; // Padding nút fullscreen và QuickSettings
 
     return Stack(
       children: [
         // Nút Quay Phim (Luôn nằm giữa CẠNH DƯỚI máy)
-        AnimatedAlign(
-          duration: const Duration(milliseconds: 300),
-          alignment: recordAlignment,
+        Align(
+          alignment: Alignment.bottomCenter,
           child: Padding(
-            padding: const EdgeInsets.all(12.0),
+            padding: const EdgeInsets.all(paddingRecord),
             child: GestureDetector(
               onTap: onRecordTap,
               child: Container(
@@ -40,7 +44,7 @@ class WidgetCameraControls extends StatelessWidget {
                 ),
                 child: Center(
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
+                    duration: const Duration(milliseconds: 200), // Hiệu ứng bấm
                     width: isRecording ? 20 : 42,
                     height: isRecording ? 20 : 42,
                     decoration: BoxDecoration(
@@ -55,17 +59,28 @@ class WidgetCameraControls extends StatelessWidget {
         ),
 
         // Nút Fullscreen (Luôn nằm GÓC PHẢI của CẠNH DƯỚI máy)
-        AnimatedAlign(
-          duration: const Duration(milliseconds: 300),
-          alignment: fullscreenAlignment,
+        Align(
+          alignment: Alignment.bottomRight,
           child: Padding(
-            padding: const EdgeInsets.all(8.0),
+            padding: const EdgeInsets.all(paddingFullscreen),
             child: IconButton(
               icon: const Icon(Icons.fullscreen, color: Colors.white, size: 28),
               onPressed: onFullscreenTap,
             ),
           ),
         ),
+
+        Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.all(paddingFullscreen),
+            child: IconButton(
+              icon: const Icon(Icons.settings_brightness, color: Colors.white),
+              onPressed: () => _quickSettings(context),
+            ),
+          ),
+        ),
+
       ],
     );
   }

@@ -2,7 +2,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sensors_plus/sensors_plus.dart';
 
 enum SortOrder {
   newestFirst('newestFirst', 'NEWEST FIRST'),
@@ -20,24 +19,24 @@ enum SortOrder {
   }
 }
 
-enum AppScreenOrientation {
+enum AppOrientation {
   landscape('landscape', 'Ngang'),
   portrait('portrait', 'Dọc'),
   auto('auto', 'Tự Động');
 
   final String key;
   final String label;
-  const AppScreenOrientation(this.key, this.label);
+  const AppOrientation(this.key, this.label);
 
-  static AppScreenOrientation fromKey(String? key) {
-    return AppScreenOrientation.values.firstWhere(
+  static AppOrientation fromKey(String? key) {
+    return AppOrientation.values.firstWhere(
           (e) => e.key == key,
-      orElse: () => AppScreenOrientation.auto,
+      orElse: () => AppOrientation.auto,
     );
   }
 }
 
-enum VideoResolutionOption {
+enum VideoResolution {
   p360('360p', '360p SD'),
   p480('480p', '480p SD'),
   p540('540p', '540p qHD'),
@@ -48,12 +47,12 @@ enum VideoResolutionOption {
 
   final String key;
   final String label;
-  const VideoResolutionOption(this.key, this.label);
+  const VideoResolution(this.key, this.label);
 
-  static VideoResolutionOption fromKey(String? key) {
-    return VideoResolutionOption.values.firstWhere(
+  static VideoResolution fromKey(String? key) {
+    return VideoResolution.values.firstWhere(
           (e) => e.key == key,
-      orElse: () => VideoResolutionOption.p720,
+      orElse: () => VideoResolution.p720,
     );
   }
 }
@@ -75,7 +74,7 @@ enum SpeedUnitOption {
   }
 }
 
-enum AiDetectionFrequencyOption {
+enum AiDetectCar {
   veryLow('very_low', 'Rất thấp (5–10%)', 12),
   low('low', 'Thấp (20–25%)', 5),
   medium('medium', 'Trung bình (45–55%)', 2),
@@ -86,12 +85,12 @@ enum AiDetectionFrequencyOption {
   final String label;
   final int stride;
 
-  const AiDetectionFrequencyOption(this.key, this.label, this.stride);
+  const AiDetectCar(this.key, this.label, this.stride);
 
-  static AiDetectionFrequencyOption fromKey(String? key) {
-    return AiDetectionFrequencyOption.values.firstWhere(
+  static AiDetectCar fromKey(String? key) {
+    return AiDetectCar.values.firstWhere(
           (e) => e.key == key,
-      orElse: () => AiDetectionFrequencyOption.veryLow,
+      orElse: () => AiDetectCar.veryLow,
     );
   }
 }
@@ -113,95 +112,58 @@ enum RoadTypeOption {
 }
 
 class ProviderSettings extends ChangeNotifier {
-  static const _kOrientation = 'setting_screen_orientation';
-  static const _kResolution = 'setting_video_resolution';
-  static const _kSpeedUnit = 'setting_speed_unit';
+  SharedPreferences? _prefs;
+  
+  // Key
+  static const _kThumbnailSize = 'setting_thumbnail_size';
+  static const _kSortOrder = 'setting_sort_order';
+  static const _kSettingOrientation = 'setting_screen_orientation';
+  static const _kSettingResolution = 'setting_video_resolution';
+  static const _kSettingSpeedUnit = 'setting_speed_unit';
   static const _kFrontVehicleDetection = 'setting_front_vehicle_detection';
   static const _kDistanceMeasurement = 'setting_distance_measurement';
   static const _kSafetyDistanceAlert = 'setting_safety_distance_alert';
   static const _kAlertDistanceMeters = 'setting_alert_distance_meters';
   static const _kScreenAlert = 'setting_screen_alert';
   static const _kSoundAlert = 'setting_sound_alert';
-  static const _kThumbnailSize = 'setting_thumbnail_size';
-  static const _kSortOrder = 'setting_sort_order';
-  static const _kAiDetectionFrequency = 'setting_ai_detection_frequency';
+  static const _kAiDetectCar = 'setting_ai_detection_frequency';
   static const _kRoadType = 'setting_road_type';
 
-  static const double minThumbnailSize = 20.0;
-  static const double maxThumbnailSize = 180.0;
-  static const double thumbnailStep = 10.0;
-  static const double defaultThumbnailSize = 100.0;
-
+  // Constant
+  static const double thumbSizeMin = 20.0;
+  static const double thumbSizeMax = 180.0;
+  static const double thumbSizeStep = 10.0;
+  static const double thumbSizeDefault = 100.0;
   static const double _metersToFeet = 3.28084;
-
-  SharedPreferences? _prefs;
-
-  AppScreenOrientation _screenOrientation = AppScreenOrientation.auto;
-  VideoResolutionOption _videoResolution = VideoResolutionOption.p1080;
+  
+  // Local variable
+  double _thumbnailSize = thumbSizeDefault;
+  SortOrder _sortOrder = SortOrder.newestFirst;
+  AppOrientation _appOrientation = AppOrientation.auto;
+  VideoResolution _videoResolution = VideoResolution.p1080;
   SpeedUnitOption _speedUnit = SpeedUnitOption.kmh;
   bool _frontVehicleDetection = true;
   bool _distanceMeasurement = true;
   bool _safetyDistanceAlert = true;
-
-  /// Lưu nội bộ theo đơn vị mét để đồng nhất khi đổi giữa km/h và mph
   double _alertDistanceMeters = 15.0;
   bool _screenAlert = true;
   bool _soundAlert = true;
-  double _thumbnailSize = defaultThumbnailSize;
-  SortOrder _sortOrder = SortOrder.newestFirst;
-  AiDetectionFrequencyOption _aiDetectionFrequency = AiDetectionFrequencyOption.veryLow;
+  AiDetectCar _aiDetectCar = AiDetectCar.veryLow;
   RoadTypeOption _roadType = RoadTypeOption.street;
 
-  AppScreenOrientation get screenOrientation => _screenOrientation;
-  VideoResolutionOption get videoResolution => _videoResolution;
+  // Get function
+  double get thumbnailSize => _thumbnailSize;
+  SortOrder get sortOrder => _sortOrder;
+  AppOrientation get appOrientation => _appOrientation;
+  VideoResolution get videoResolution => _videoResolution;
   SpeedUnitOption get speedUnit => _speedUnit;
   bool get frontVehicleDetection => _frontVehicleDetection;
   bool get distanceMeasurement => _distanceMeasurement;
   bool get safetyDistanceAlert => _safetyDistanceAlert;
   bool get screenAlert => _screenAlert;
   bool get soundAlert => _soundAlert;
-  double get thumbnailSize => _thumbnailSize;
-  SortOrder get sortOrder => _sortOrder;
-  AiDetectionFrequencyOption get aiDetectionFrequency => _aiDetectionFrequency;
+  AiDetectCar get aiDetectCar => _aiDetectCar;
   RoadTypeOption get roadType => _roadType;
-
-  /// Hướng thô từ cảm biến: 0 = Dọc đúng, 1 = Ngang trái, 2 = Dọc ngược, 3 = Ngang phải
-  int? detectRawQuarterTurns(AccelerometerEvent event) {
-    if (event.x > 6.0) return 1;
-    if (event.x < -6.0) return 3;
-    if (event.y > 6.0) return 0;
-    if (event.y < -6.0) return 2;
-    return null;
-  }
-
-  /// Xác định `quarterTurns` mới cần vẽ lại. Trả về `null` nếu KHÔNG cần vẽ lại.
-  int? nextQuarterTurnsForOrientation({
-    required AppScreenOrientation orientation,
-    required int currentTurns,
-    required int? rawTurns,
-  }) {
-    if (rawTurns == null) return null;
-
-    switch (orientation) {
-      case AppScreenOrientation.portrait:
-      // Luôn giữ Dọc đúng (0), không vẽ lại theo cảm biến
-        return currentTurns == 0 ? null : 0;
-
-      case AppScreenOrientation.landscape:
-      // Chỉ quan tâm Ngang trái (1) <-> Ngang phải (3), bỏ qua Dọc (0) & Dọc ngược (2)
-        if (rawTurns == 1 || rawTurns == 3) {
-          return rawTurns != currentTurns ? rawTurns : null;
-        }
-        return null;
-
-      case AppScreenOrientation.auto:
-      // 3 hướng: Ngang trái (1), Dọc đúng (0), Ngang phải (3)
-        if (rawTurns == 0 || rawTurns == 1 || rawTurns == 3) {
-          return rawTurns != currentTurns ? rawTurns : null;
-        }
-        return null;
-    }
-  }
 
   /// Giá trị khoảng cách cảnh báo hiển thị theo đơn vị tốc độ (m nếu km/h, ft nếu mph)
   double get alertDistanceInCurrentUnit {
@@ -223,41 +185,40 @@ class ProviderSettings extends ChangeNotifier {
     _prefs ??= await SharedPreferences.getInstance();
     final prefs = _prefs!;
 
-    _screenOrientation = AppScreenOrientation.fromKey(prefs.getString(_kOrientation));
-    _videoResolution = VideoResolutionOption.fromKey(prefs.getString(_kResolution));
-    _speedUnit = SpeedUnitOption.fromKey(prefs.getString(_kSpeedUnit));
+    _thumbnailSize = (prefs.getDouble(_kThumbnailSize) ?? thumbSizeDefault)
+        .clamp(thumbSizeMin, thumbSizeMax);
+    _sortOrder = SortOrder.fromKey(prefs.getString(_kSortOrder));
+    _appOrientation = AppOrientation.fromKey(prefs.getString(_kSettingOrientation));
+    _videoResolution = VideoResolution.fromKey(prefs.getString(_kSettingResolution));
+    _speedUnit = SpeedUnitOption.fromKey(prefs.getString(_kSettingSpeedUnit));
     _frontVehicleDetection = prefs.getBool(_kFrontVehicleDetection) ?? true;
     _distanceMeasurement = prefs.getBool(_kDistanceMeasurement) ?? true;
     _safetyDistanceAlert = prefs.getBool(_kSafetyDistanceAlert) ?? true;
     _alertDistanceMeters = prefs.getDouble(_kAlertDistanceMeters) ?? 15.0;
     _screenAlert = prefs.getBool(_kScreenAlert) ?? true;
     _soundAlert = prefs.getBool(_kSoundAlert) ?? true;
-    _thumbnailSize = (prefs.getDouble(_kThumbnailSize) ?? defaultThumbnailSize)
-        .clamp(minThumbnailSize, maxThumbnailSize);
-    _sortOrder = SortOrder.fromKey(prefs.getString(_kSortOrder));
-    _aiDetectionFrequency =
-        AiDetectionFrequencyOption.fromKey(prefs.getString(_kAiDetectionFrequency));
+    _aiDetectCar = AiDetectCar.fromKey(prefs.getString(_kAiDetectCar));
     _roadType = RoadTypeOption.fromKey(prefs.getString(_kRoadType));
 
     notifyListeners();
   }
 
-  Future<void> setScreenOrientation(AppScreenOrientation value) async {
-    _screenOrientation = value;
+  Future<void> setScreenOrientation(AppOrientation value) async {
+    _appOrientation = value;
     notifyListeners();
-    await _prefs?.setString(_kOrientation, value.key);
+    await _prefs?.setString(_kSettingOrientation, value.key);
   }
 
-  Future<void> setVideoResolution(VideoResolutionOption value) async {
+  Future<void> setVideoResolution(VideoResolution value) async {
     _videoResolution = value;
     notifyListeners();
-    await _prefs?.setString(_kResolution, value.key);
+    await _prefs?.setString(_kSettingResolution, value.key);
   }
 
   Future<void> setSpeedUnit(SpeedUnitOption value) async {
     _speedUnit = value;
     notifyListeners();
-    await _prefs?.setString(_kSpeedUnit, value.key);
+    await _prefs?.setString(_kSettingSpeedUnit, value.key);
   }
 
   Future<void> setFrontVehicleDetection(bool value) async {
@@ -325,31 +286,31 @@ class ProviderSettings extends ChangeNotifier {
   }
 
   Future<void> increaseThumbnailSize() async {
-    final next = (_thumbnailSize + thumbnailStep).clamp(minThumbnailSize, maxThumbnailSize);
+    final next = (_thumbnailSize + thumbSizeStep).clamp(thumbSizeMin, thumbSizeMax);
     await setThumbnailSize(next);
   }
 
   Future<void> decreaseThumbnailSize() async {
-    final next = (_thumbnailSize - thumbnailStep).clamp(minThumbnailSize, maxThumbnailSize);
+    final next = (_thumbnailSize - thumbSizeStep).clamp(thumbSizeMin, thumbSizeMax);
     await setThumbnailSize(next);
   }
 
   Future<void> setThumbnailSize(double size) async {
-    _thumbnailSize = size.clamp(minThumbnailSize, maxThumbnailSize);
+    _thumbnailSize = size.clamp(thumbSizeMin, thumbSizeMax);
     notifyListeners();
     await _prefs?.setDouble(_kThumbnailSize, _thumbnailSize);
   }
 
-  Future<void> setGallerySortOrder(SortOrder value) async {
+  Future<void> setSortOrder(SortOrder value) async {
     _sortOrder = value;
     notifyListeners();
     await _prefs?.setString(_kSortOrder, value.key);
   }
 
-  Future<void> setAiDetectionFrequency(AiDetectionFrequencyOption value) async {
-    _aiDetectionFrequency = value;
+  Future<void> setAiDetectCar(AiDetectCar value) async {
+    _aiDetectCar = value;
     notifyListeners();
-    await _prefs?.setString(_kAiDetectionFrequency, value.key);
+    await _prefs?.setString(_kAiDetectCar, value.key);
   }
 
   Future<void> setRoadType(RoadTypeOption value) async {

@@ -20,7 +20,7 @@ class ServiceMngThumbnail {
       }
 
       // 2. Nếu chưa có -> Trích xuất frame đầu tiên của video (Cập nhật XFile?)
-      final XFile? generatedXFile = await VideoThumbnail.thumbnailFile(
+      final XFile generatedXFile = await VideoThumbnail.thumbnailFile(
         video: videoPath,
         thumbnailPath: thumbPath,
         imageFormat: ImageFormat.JPEG,
@@ -29,7 +29,7 @@ class ServiceMngThumbnail {
       );
 
       // Lấy path từ XFile
-      if (generatedXFile != null && generatedXFile.path.isNotEmpty) {
+      if (generatedXFile.path.isNotEmpty) {
         return File(generatedXFile.path);
       }
     } catch (e) {
