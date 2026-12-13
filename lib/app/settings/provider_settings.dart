@@ -4,6 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+enum SortOrder {
+  newestFirst('newestFirst', 'NEWEST FIRST'),
+  oldestFirst('oldestFirst', 'OLDEST FIRST');
+
+  final String key;
+  final String label;
+  const SortOrder(this.key, this.label);
+
+  static SortOrder fromKey(String? key) {
+    return SortOrder.values.firstWhere(
+          (e) => e.key == key,
+      orElse: () => SortOrder.newestFirst,
+    );
+  }
+}
+
 enum AppScreenOrientation {
   landscape('landscape', 'Ngang'),
   portrait('portrait', 'Dọc'),
@@ -107,6 +123,7 @@ class ProviderSettings extends ChangeNotifier {
   static const _kScreenAlert = 'setting_screen_alert';
   static const _kSoundAlert = 'setting_sound_alert';
   static const _kThumbnailSize = 'setting_thumbnail_size';
+  static const _kSortOrder = 'setting_sort_order';
   static const _kAiDetectionFrequency = 'setting_ai_detection_frequency';
   static const _kRoadType = 'setting_road_type';
 
@@ -131,6 +148,7 @@ class ProviderSettings extends ChangeNotifier {
   bool _screenAlert = true;
   bool _soundAlert = true;
   double _thumbnailSize = defaultThumbnailSize;
+  SortOrder _sortOrder = SortOrder.newestFirst;
   AiDetectionFrequencyOption _aiDetectionFrequency = AiDetectionFrequencyOption.veryLow;
   RoadTypeOption _roadType = RoadTypeOption.street;
 
@@ -143,6 +161,7 @@ class ProviderSettings extends ChangeNotifier {
   bool get screenAlert => _screenAlert;
   bool get soundAlert => _soundAlert;
   double get thumbnailSize => _thumbnailSize;
+  SortOrder get sortOrder => _sortOrder;
   AiDetectionFrequencyOption get aiDetectionFrequency => _aiDetectionFrequency;
   RoadTypeOption get roadType => _roadType;
 
@@ -215,6 +234,7 @@ class ProviderSettings extends ChangeNotifier {
     _soundAlert = prefs.getBool(_kSoundAlert) ?? true;
     _thumbnailSize = (prefs.getDouble(_kThumbnailSize) ?? defaultThumbnailSize)
         .clamp(minThumbnailSize, maxThumbnailSize);
+    _sortOrder = SortOrder.fromKey(prefs.getString(_kSortOrder));
     _aiDetectionFrequency =
         AiDetectionFrequencyOption.fromKey(prefs.getString(_kAiDetectionFrequency));
     _roadType = RoadTypeOption.fromKey(prefs.getString(_kRoadType));
@@ -318,6 +338,12 @@ class ProviderSettings extends ChangeNotifier {
     _thumbnailSize = size.clamp(minThumbnailSize, maxThumbnailSize);
     notifyListeners();
     await _prefs?.setDouble(_kThumbnailSize, _thumbnailSize);
+  }
+
+  Future<void> setGallerySortOrder(SortOrder value) async {
+    _sortOrder = value;
+    notifyListeners();
+    await _prefs?.setString(_kSortOrder, value.key);
   }
 
   Future<void> setAiDetectionFrequency(AiDetectionFrequencyOption value) async {

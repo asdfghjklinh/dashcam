@@ -5,6 +5,7 @@ import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/home/screen_home.dart';
 import 'package:dashcam/app/premium/screen_premium.dart';
 import 'package:dashcam/app/settings/screen_settings.dart';
+import 'package:dashcam/app/gallery/screen_gallery.dart';
 
 class ScreenTabBar extends StatefulWidget {
   const ScreenTabBar({super.key});
@@ -18,6 +19,7 @@ class _ScreenTabBarState extends State<ScreenTabBar> {
 
   final List<Widget> _screens = const [
     ScreenHome(),
+    ScreenGallery(),
     ScreenPremium(),
     ScreenSettings(),
   ];
@@ -46,6 +48,20 @@ class _ScreenTabBarState extends State<ScreenTabBar> {
                   Icon(Icons.home),
                   SizedBox(height: 2),
                   Text('Home', style: TextStyle(fontSize: 11)),
+                ],
+              ),
+            ),
+            label: '',
+          ),
+          BottomNavigationBarItem(
+            icon: RotatedBox(
+              quarterTurns: quarterTurns,
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.video_collection),
+                  SizedBox(height: 2),
+                  Text('Gallery', style: TextStyle(fontSize: 11)),
                 ],
               ),
             ),

@@ -1,16 +1,15 @@
 // File: lib/app/home/screen_home.dart
 
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
 
 import 'package:dashcam/core_link/controllers/controller_native_camera.dart';
 import 'package:dashcam/core_link/widgets/widget_camera_controls.dart';
 import 'package:dashcam/app/settings/widget_quick_settings.dart';
-import '../gallery/widget_video_album_sheet.dart';
 import 'package:dashcam/app/home/screen_fullscreen.dart';
+
+import 'package:dashcam/core_link/ads/widget_banner_ad.dart';
 
 class ScreenHome extends StatefulWidget {
   const ScreenHome({super.key});
@@ -22,8 +21,6 @@ class ScreenHome extends StatefulWidget {
 class _ScreenHomeState extends State<ScreenHome> {
   int? _textureId;
   bool _isRecording = false;
-  bool _isAlbumExpanded = false;
-  List<FileSystemEntity> _videoFiles = [];
 
   ProviderSettings? _settings;
   bool _isCameraInitialized = false;
@@ -31,7 +28,6 @@ class _ScreenHomeState extends State<ScreenHome> {
   @override
   void initState() {
     super.initState();
-    _loadRecordedVideos();
   }
 
   @override
@@ -70,19 +66,11 @@ class _ScreenHomeState extends State<ScreenHome> {
     if (mounted) setState(() => _textureId = id);
   }
 
-  Future<void> _loadRecordedVideos() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final files = dir.listSync().where((e) => e.path.endsWith('.mp4')).toList();
-    files.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
-    if (mounted) setState(() => _videoFiles = files);
-  }
-
   Future<void> _toggleRecord() async {
     if (_isRecording) {
       final success = await ControllerNativeCamera.stopRecording();
       if (success) {
         setState(() => _isRecording = false);
-        _loadRecordedVideos();
       }
     } else {
       final dir = await getApplicationDocumentsDirectory();
@@ -108,15 +96,6 @@ class _ScreenHomeState extends State<ScreenHome> {
     );
   }
 
-  void _playVideoFullscreen(File file) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ScreenFullscreen.playback(videoFile: file),
-      ),
-    );
-  }
-
   @override
   void dispose() {
     _settings?.removeListener(_onSettingsChanged);
@@ -125,10 +104,8 @@ class _ScreenHomeState extends State<ScreenHome> {
 
   @override
   Widget build(BuildContext context) {
-    final quarterTurns = OrientationScope.of(context).quarterTurns;
     final screenHeight = MediaQuery.of(context).size.height;
-    final double cameraHeight =
-    _isAlbumExpanded ? screenHeight * 0.28 : screenHeight * 0.45;
+    final double cameraHeight = screenHeight * 0.70;
 
     return Scaffold(
       appBar: AppBar(
@@ -148,17 +125,16 @@ class _ScreenHomeState extends State<ScreenHome> {
       ),
       body: Column(
         children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
+          Container(
+            // TODO: tính chiều cao AppBar, TabBar rồi tính ra giá trị height
             height: cameraHeight,
             width: double.infinity,
-            color: Colors.black,
+            color: Colors.blue,
             child: Stack(
               children: [
                 if (_textureId != null)
                   Center(
-                    child: AspectRatio(
-                      aspectRatio: 9 / 16,
+                    child: AspectRatio(aspectRatio: 9 / 16,
                       child: Texture(textureId: _textureId!),
                     ),
                   )
@@ -172,18 +148,8 @@ class _ScreenHomeState extends State<ScreenHome> {
               ],
             ),
           ),
-          Expanded(
-            child: WidgetVideoAlbumSheet(
-              isExpanded: _isAlbumExpanded,
-              onToggleExpand: () => setState(() => _isAlbumExpanded = !_isAlbumExpanded),
-              quarterTurns: quarterTurns,
-              videoFiles: _videoFiles,
-              onVideoTap: _playVideoFullscreen,
-              onVideosChanged: _loadRecordedVideos,
-            ),
-          ),
           // TODO: Thêm admob banner sau
-          // const WidgetBannerAd(),
+          const WidgetBannerAd(),
           // TODO: Thêm admob banner sau
         ],
       ),

@@ -6,47 +6,40 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:dashcam/core_link/z_debug/debug_screen.dart';
 import 'package:dashcam/core_link/z_debug/debug_provider.dart';
-import '../settings/provider_settings.dart';
-import '../../core_link/services/service_mng_thumbnail.dart';
+import 'package:dashcam/app/settings/provider_settings.dart';
+import 'package:dashcam/core_link/services/service_mng_thumbnail.dart';
 
-enum SortOrder { newestFirst, oldestFirst }
-
-class WidgetVideoAlbumSheet extends StatefulWidget {
-  final bool isExpanded;
-  final VoidCallback onToggleExpand;
-  final int quarterTurns;
+class WidgetGallery extends StatefulWidget {
   final List<FileSystemEntity> videoFiles;
   final Function(File videoFile) onVideoTap;
   final VoidCallback? onVideosChanged;
 
-  const WidgetVideoAlbumSheet({
+  const WidgetGallery({
     super.key,
-    required this.isExpanded,
-    required this.onToggleExpand,
-    required this.quarterTurns,
     required this.videoFiles,
     required this.onVideoTap,
     this.onVideosChanged,
   });
 
   @override
-  State<WidgetVideoAlbumSheet> createState() => _WidgetVideoAlbumSheetState();
+  State<WidgetGallery> createState() => _WidgetGalleryState();
 }
 
-class _WidgetVideoAlbumSheetState extends State<WidgetVideoAlbumSheet> {
-  SortOrder _sortOrder = SortOrder.newestFirst;
-
+class _WidgetGalleryState extends State<WidgetGallery> {
   bool _isSelectMode = false;
   final Set<String> _selectedPaths = {};
 
+  final double minThumbSize = ProviderSettings.minThumbnailSize;
+  final double maxThumbSize = ProviderSettings.maxThumbnailSize;
+
   void _zoomIn(ProviderSettings settings) {
-    if (settings.thumbnailSize < ProviderSettings.maxThumbnailSize) {
+    if (settings.thumbnailSize < maxThumbSize) {
       settings.increaseThumbnailSize();
     }
   }
 
   void _zoomOut(ProviderSettings settings) {
-    if (settings.thumbnailSize > ProviderSettings.minThumbnailSize) {
+    if (settings.thumbnailSize > minThumbSize) {
       settings.decreaseThumbnailSize();
     }
   }
@@ -126,8 +119,8 @@ class _WidgetVideoAlbumSheetState extends State<WidgetVideoAlbumSheet> {
   Widget build(BuildContext context) {
     final settings = SettingsScope.of(context);
     final double thumbSize = settings.thumbnailSize.clamp(
-      ProviderSettings.minThumbnailSize,
-      ProviderSettings.maxThumbnailSize,
+      minThumbSize,
+      maxThumbSize,
     );
     const double spacing = 8.0;
 
@@ -140,7 +133,7 @@ class _WidgetVideoAlbumSheetState extends State<WidgetVideoAlbumSheet> {
     validFiles.sort((a, b) {
       final tA = a.statSync().modified;
       final tB = b.statSync().modified;
-      return _sortOrder == SortOrder.newestFirst ? tB.compareTo(tA) : tA.compareTo(tB);
+      return settings.sortOrder == SortOrder.newestFirst ? tB.compareTo(tA) : tA.compareTo(tB);
     });
 
     for (var file in validFiles) {
@@ -153,275 +146,173 @@ class _WidgetVideoAlbumSheetState extends State<WidgetVideoAlbumSheet> {
 
     return Container(
       color: Colors.white,
-      width: double.infinity,
+      // width: double.infinity,
       child: Column(
         children: [
-          // HEADER BAR CĂN CHỈNH NÚT SORT CHÍNH GIỮA
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 36,
-                  child: Row(
-                    children: [
-                      // 1. CỘT TRÁI (GALLERY --- SORT --- MŨI TÊN)
-                      Expanded(
-                        flex: 1,
-                        child: Row(
-                          children: [
-                            const Text(
-                              'GALLERY',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.black54,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                            const Spacer(flex: 1),
-                            PopupMenuButton<SortOrder>(
-                              icon: const Icon(Icons.swap_vert, size: 20, color: Colors.blue),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onSelected: (order) => setState(() => _sortOrder = order),
-                              itemBuilder: (context) => [
-                                const PopupMenuItem(
-                                  value: SortOrder.newestFirst,
-                                  child: Text('NEWEST FIRST', style: TextStyle(fontSize: 12)),
-                                ),
-                                const PopupMenuItem(
-                                  value: SortOrder.oldestFirst,
-                                  child: Text('OLDEST FIRST', style: TextStyle(fontSize: 12)),
-                                ),
-                              ],
-                            ),
-                            const Spacer(flex: 1),
-                          ],
-                        ),
-                      ),
+          Row(
+            children: [
+              IconButton(
+                icon: Icon(Icons.zoom_out, size: 20,
+                  color: thumbSize > minThumbSize ? Colors.blue : Colors.grey[400],
+                ),
+                onPressed: thumbSize > minThumbSize ? () => _zoomOut(settings) : null,
+              ),
+              IconButton(
+                icon: Icon(Icons.zoom_in, size: 20,
+                  color: thumbSize < maxThumbSize ? Colors.blue : Colors.grey[400],
+                ),
+                onPressed: thumbSize < maxThumbSize ? () => _zoomIn(settings) : null,
+              ),
+              const Spacer(),
 
-                      // 2. NÚT MŨI TÊN CỐ ĐỊNH CHÍNH GIỮA MÀN HÌNH
-                      InkWell(
-                        onTap: widget.onToggleExpand,
-                        borderRadius: BorderRadius.circular(16),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                          child: Icon(
-                            widget.isExpanded
-                                ? Icons.keyboard_arrow_down
-                                : Icons.keyboard_arrow_up,
-                            color: Colors.black54,
-                            size: 22,
+              GestureDetector(
+                onTap: _toggleSelectMode,
+                child: Text(
+                  _isSelectMode ? 'CANCEL' : 'SELECT',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: _isSelectMode ? Colors.red : Colors.blue,
+                  ),
+                ),
+              ),
+
+              PopupMenuButton<SortOrder>(
+                icon: const Icon(Icons.swap_vert, size: 20, color: Colors.blue),
+                onSelected: (order) => settings.setGallerySortOrder(order),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: SortOrder.newestFirst,
+                    child: Text('NEWEST FIRST',
+                        style: TextStyle(fontSize: 12,
+                            color: settings.sortOrder == SortOrder.newestFirst ? Colors.blue : Colors.grey
+                        )
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: SortOrder.oldestFirst,
+                    child: Text('OLDEST FIRST',
+                        style: TextStyle(fontSize: 12,
+                            color: settings.sortOrder == SortOrder.oldestFirst ? Colors.blue : Colors.grey
+                        )
+                    ),
+                  ),
+                ],
+              ),
+
+            ],
+          ),
+
+          // Hàng nút Share / Delete khi ở chế độ SELECT
+          if (_isSelectMode)
+            Row(
+              children: [
+                IconButton(
+                  icon: Icon(Icons.share, size: 20,
+                    color: hasSelection ? Colors.blue : Colors.grey[400],
+                  ),
+                  onPressed: hasSelection ? _shareSelectedVideos : null,
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: Icon(Icons.delete, size: 20,
+                    color: hasSelection ? Colors.red : Colors.grey[400],
+                  ),
+                  onPressed: hasSelection ? _deleteSelectedVideos : null,
+                ),
+              ],
+            ),
+
+          Expanded(
+            child: groupedVideos.isEmpty
+                ? const Center(
+              child: Text('Chưa có video',
+                style: TextStyle(color: Colors.black38, fontSize: 13),
+              ),
+            )
+                : LayoutBuilder(
+              builder: (context, constraints) {
+                const double horizontalPadding = 12.0;
+                final double usableWidth = (constraints.maxWidth - horizontalPadding * 2)
+                    .clamp(thumbSize, double.infinity);
+
+                final int itemsPerRow = _calculateItemsPerRow(
+                  usableWidth: usableWidth,
+                  thumbSize: thumbSize,
+                  spacing: spacing,
+                );
+
+                return ListView.builder(
+                  scrollDirection: Axis.vertical,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: horizontalPadding,
+                    vertical: 4,
+                  ),
+                  itemCount: groupedVideos.entries.length,
+                  itemBuilder: (context, entryIndex) {
+                    final entry = groupedVideos.entries.elementAt(entryIndex);
+                    final filesInGroup = entry.value;
+
+                    final List<List<File>> rows = [];
+                    for (int i = 0; i < filesInGroup.length; i += itemsPerRow) {
+                      rows.add(
+                        filesInGroup.sublist(
+                          i, (i + itemsPerRow).clamp(0, filesInGroup.length),
+                        ),
+                      );
+                    }
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start, // Để tiêu đề ngày tháng ở bên trái
+                      children: [
+                        Text(
+                          entry.key,
+                          style: const TextStyle(
+                            color: Colors.black87,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
                           ),
                         ),
-                      ),
-
-                      // 3. CỘT PHẢI (MŨI TÊN --- ZOOM-, ZOOM+ --- SELECT)
-                      Expanded(
-                        flex: 1,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.zoom_out,
-                                      size: 20,
-                                      color: thumbSize > ProviderSettings.minThumbnailSize
-                                          ? Colors.blue
-                                          : Colors.grey[400],
-                                    ),
-                                    onPressed: thumbSize > ProviderSettings.minThumbnailSize
-                                        ? () => _zoomOut(settings)
-                                        : null,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
-                                  ),
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.zoom_in,
-                                      size: 20,
-                                      color: thumbSize < ProviderSettings.maxThumbnailSize
-                                          ? Colors.blue
-                                          : Colors.grey[400],
-                                    ),
-                                    onPressed: thumbSize < ProviderSettings.maxThumbnailSize
-                                        ? () => _zoomIn(settings)
-                                        : null,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
+                        const SizedBox(height: 6), // Để tách ngày tháng và video ra
+                        ...rows.map((rowFiles) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: spacing),
+                            child: Row(
+                              children: [
+                                for (int i = 0; i < rowFiles.length; i++) ...[
+                                  if (i > 0) const SizedBox(width: spacing),
+                                  _WidgetVideoTile(
+                                    file: rowFiles[i],
+                                    size: thumbSize,
+                                    isSelectMode: _isSelectMode,
+                                    isSelected: _selectedPaths.contains(rowFiles[i].path),
+                                    onTap: () {
+                                      if (_isSelectMode) {
+                                        _toggleVideoSelection(rowFiles[i]);
+                                      } else {
+                                        widget.onVideoTap(rowFiles[i]);
+                                      }
+                                    },
                                   ),
                                 ],
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: _toggleSelectMode,
-                              child: Padding(
-                                padding: const EdgeInsets.only(left: 4),
-                                child: Text(
-                                  _isSelectMode ? 'CANCEL' : 'SELECT',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: _isSelectMode ? Colors.red : Colors.blue,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Hàng nút Share / Delete khi ở chế độ SELECT
-                if (_isSelectMode)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        IconButton(
-                          icon: Icon(
-                            Icons.share,
-                            size: 20,
-                            color: hasSelection ? Colors.blue : Colors.grey[400],
-                          ),
-                          onPressed: hasSelection ? _shareSelectedVideos : null,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          constraints: const BoxConstraints(),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: Icon(
-                            Icons.delete,
-                            size: 20,
-                            color: hasSelection ? Colors.red : Colors.grey[400],
-                          ),
-                          onPressed: hasSelection ? _deleteSelectedVideos : null,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          constraints: const BoxConstraints(),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          // LIST ALBUM THUMBNAILS:
-          // RotatedBox xoay toàn bộ vùng album theo mắt nhìn khi xoay ngang:
-          // - Tiêu đề ngày tháng nằm ngang trên đầu nhóm thumbnail theo mắt nhìn
-          // - Danh sách cuộn theo chiều dọc từ trên xuống dưới theo mắt nhìn
-          // - Kích thước thumbnail đồng nhất và tự động xuống hàng theo chiều rộng thực tế
-          Expanded(
-            child: Column(
-              children: [
-                Expanded(
-                  child: RotatedBox(
-                    quarterTurns: widget.quarterTurns,
-                    child: groupedVideos.isEmpty
-                        ? const Center(
-                      child: Text(
-                        'Chưa có video hành trình',
-                        style: TextStyle(color: Colors.black38, fontSize: 13),
-                      ),
-                    )
-                        : LayoutBuilder(
-                      builder: (context, constraints) {
-                        const double horizontalPadding = 12.0;
-                        final double usableWidth =
-                        (constraints.maxWidth - horizontalPadding * 2)
-                            .clamp(thumbSize, double.infinity);
-
-                        final int itemsPerRow = _calculateItemsPerRow(
-                          usableWidth: usableWidth,
-                          thumbSize: thumbSize,
-                          spacing: spacing,
-                        );
-
-                        return ListView.builder(
-                          scrollDirection: Axis.vertical,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: horizontalPadding,
-                            vertical: 4,
-                          ),
-                          itemCount: groupedVideos.entries.length,
-                          itemBuilder: (context, entryIndex) {
-                            final entry = groupedVideos.entries.elementAt(entryIndex);
-                            final filesInGroup = entry.value;
-
-                            final List<List<File>> rows = [];
-                            for (int i = 0; i < filesInGroup.length; i += itemsPerRow) {
-                              rows.add(
-                                filesInGroup.sublist(
-                                  i,
-                                  (i + itemsPerRow).clamp(0, filesInGroup.length),
-                                ),
-                              );
-                            }
-
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  entry.key,
-                                  style: const TextStyle(
-                                    color: Colors.black87,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                ...rows.map((rowFiles) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: spacing),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        for (int i = 0; i < rowFiles.length; i++) ...[
-                                          if (i > 0) const SizedBox(width: spacing),
-                                          _WidgetVideoTile(
-                                            file: rowFiles[i],
-                                            size: thumbSize,
-                                            isSelectMode: _isSelectMode,
-                                            isSelected: _selectedPaths.contains(rowFiles[i].path),
-                                            onTap: () {
-                                              if (_isSelectMode) {
-                                                _toggleVideoSelection(rowFiles[i]);
-                                              } else {
-                                                widget.onVideoTap(rowFiles[i]);
-                                              }
-                                            },
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  );
-                                }),
-                                const SizedBox(height: 12),
                               ],
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (kDebugLogFile)
-                  const Flexible(
-                    child: SingleChildScrollView(
-                      child: ZDebugSection(maxHeight: 220),
-                    ),
-                  ),
-              ],
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 12), // Để tách 2 ngày ra riêng
+                      ],
+                    );
+                  },
+                );
+              },
             ),
           ),
+          if (kDebugLogFile)
+            const Flexible(
+              child: SingleChildScrollView(
+                child: ZDebugSection(maxHeight: 220),
+              ),
+            ),
         ],
       ),
     );
@@ -471,54 +362,42 @@ class _WidgetVideoTile extends StatelessWidget {
                   if (snapshot.connectionState == ConnectionState.done && snapshot.hasData) {
                     return Image.file(snapshot.data!, fit: BoxFit.cover);
                   }
-                  return Container(color: Colors.grey[300]);
+                  return Container(color: Colors.grey[300]); // Không tạo được thumbnail?
                 },
               ),
               Container(
-                color: isSelected ? Colors.blue.withOpacity(0.3) : Colors.black26,
-                padding: const EdgeInsets.all(2),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!isSelectMode)
-                          Icon(
-                            Icons.play_circle_fill,
-                            color: Colors.white,
-                            size: iconSize,
-                          ),
-                        const SizedBox(height: 1),
-                        Text(
-                          timeStr,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: fontSize,
-                            fontWeight: FontWeight.bold,
-                            shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
-                          ),
+                color: isSelected ? Colors.blue.withValues(alpha: 0.3) : Colors.black26,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    children: [
+                      if (!isSelectMode)
+                        Icon(Icons.play_circle,
+                          color: Colors.white,
+                          size: iconSize,
                         ),
-                      ],
-                    ),
+                      const SizedBox(height: 1),
+                      Text(
+                        timeStr,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: fontSize,
+                          fontWeight: FontWeight.bold,
+                          shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
               if (isSelectMode)
                 Positioned(
-                  top: 4,
+                  bottom: 4,
                   right: 4,
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white,
-                    ),
-                    child: Icon(
-                      isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                      color: isSelected ? Colors.blue : Colors.grey,
-                      size: 16,
-                    ),
+                  child: Icon(
+                    isSelected ? Icons.check_circle_sharp : Icons.radio_button_unchecked,
+                    color: isSelected ? Colors.blue : Colors.grey,
+                    size: 16,
                   ),
                 ),
             ],
