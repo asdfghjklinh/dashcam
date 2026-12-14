@@ -1,6 +1,6 @@
 // File: lib/app/my_tab_bar.dart
 
-import 'package:dashcam/app/settings/app_mng.dart';
+import 'package:dashcam/core_link/app_mng.dart';
 import 'package:flutter/material.dart';
 import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/home/screen_home.dart';
@@ -25,14 +25,13 @@ class MyAppBar extends StatelessWidget implements PreferredSizeWidget {
   final Widget? leading;
 
   @override
-  Size get preferredSize => Size.fromHeight(height ?? AppMng.appBarHeight);
+  Size get preferredSize => Size.fromHeight(height ?? AppMng.instance.appBarHeight);
 
   @override
   Widget build(BuildContext context) {
     // Trộn 30% xanh vào 70% trắng -> xanh nhạt đặc, không bị ảnh hưởng bởi nền phía sau
     final Color lightBlueSolid = Color.lerp(Colors.white, Colors.blue, 0.3)!;
     return AppBar(
-      toolbarHeight: AppMng.appBarHeight,
       backgroundColor: backgroundColor ?? lightBlueSolid,
       elevation: 10,
       scrolledUnderElevation: 0,
@@ -76,7 +75,7 @@ class _MyTabBarState extends State<MyTabBar> {
       body: _screens[_currentIndex],
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
-        backgroundColor: Colors.white,
+        backgroundColor: Colors.red,
         selectedItemColor: Colors.deepPurple,
         unselectedItemColor: Colors.grey,
         showSelectedLabels: false,

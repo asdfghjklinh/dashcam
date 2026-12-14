@@ -6,9 +6,11 @@ import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
 import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/core_link/z_debug/debug_provider.dart';
+import 'package:dashcam/core_link/app_mng.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppMng.instance.init();
   await DebugProvider.instance.init();
   zLog('Main đã chạy');
 
@@ -42,7 +44,7 @@ class DashcamApp extends StatelessWidget {
       title: 'Dashcam App',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.light().copyWith(
-        scaffoldBackgroundColor: Colors.black,
+        scaffoldBackgroundColor: Colors.yellow,
       ),
       home: const MyTabBar(),
     );

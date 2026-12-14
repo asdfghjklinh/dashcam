@@ -11,9 +11,6 @@ import 'package:dashcam/app/home/screen_fullscreen.dart';
 
 import 'package:dashcam/core_link/ads/widget_banner_ad.dart';
 
-import 'package:dashcam/app/settings/app_mng.dart';
-
-
 class ScreenHome extends StatefulWidget {
   const ScreenHome({super.key});
 
@@ -36,7 +33,6 @@ class _ScreenHomeState extends State<ScreenHome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    AppMng.init(context);
     final currentSettings = SettingsScope.of(context);
     if (_settings != currentSettings) {
       _settings?.removeListener(_onSettingsChanged);
@@ -104,38 +100,36 @@ class _ScreenHomeState extends State<ScreenHome> {
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final double cameraHeight = screenHeight * 0.70;
 
     return Scaffold(
       appBar: MyAppBar(title: 'aDashcam'),
       body: Column(
         children: [
-          Container(
-            // TODO: tính chiều cao AppBar, TabBar rồi tính ra giá trị height
-            height: cameraHeight,
-            width: double.infinity,
-            // color: Colors.green,
-            child: Stack(
-              children: [
-                if (_textureId != null)
-                  Center(
-                    child: AspectRatio(aspectRatio: 9 / 16,
-                      child: Texture(textureId: _textureId!),
-                    ),
-                  )
-                else
-                  const Center(child: CircularProgressIndicator(color: Colors.white)),
-                WidgetCameraControls(
-                  isRecording: _isRecording,
-                  onRecordTap: _toggleRecord,
-                  onFullscreenTap: _openFullscreenCamera,
-                ),
-              ],
+          Expanded( // Tự động co giãn cameraHeight tương thích. Không set cứng
+            child: Container(
+              width: double.infinity,
+              color: Colors.black,
+              child: Stack(
+                children: [
+                  if (_textureId != null)
+                    Center(
+                      child: AspectRatio(aspectRatio: 9 / 16,
+                        child: Texture(textureId: _textureId!),
+                      ),
+                    )
+                  else
+                    const Center(child: CircularProgressIndicator(color: Colors.white)),
+                  WidgetCameraControls(
+                    isRecording: _isRecording,
+                    onRecordTap: _toggleRecord,
+                    onFullscreenTap: _openFullscreenCamera,
+                  ),
+                ],
+              ),
             ),
           ),
           // TODO: Thêm admob banner sau
-          const WidgetBannerAd(),
+          // const WidgetBannerAd(),
           // TODO: Thêm admob banner sau
         ],
       ),
