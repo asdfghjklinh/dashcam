@@ -1,10 +1,11 @@
+// File: ios/Runner/Lane/VehicleThreatAnalyzer.swift
 import Foundation
 import CoreGraphics
 import QuartzCore
 
 struct ThreatSettings {
+    /// Có đánh giá vi phạm khoảng cách (khung đỏ + cảnh báo) không. Chỉ true khi cả nhận diện xe lẫn làn đều bật.
     var safetyAlertEnabled: Bool
-    var screenAlertEnabled: Bool
     var laneDetectionEnabled: Bool
     var minLaneConfidence: Int
 }
@@ -118,7 +119,7 @@ final class VehicleThreatAnalyzer {
                 violatingSince[obj.id] = nil
             }
 
-            obj.isDanger = danger && settings.screenAlertEnabled
+            obj.isDanger = danger
             visible.append(obj)
         }
 

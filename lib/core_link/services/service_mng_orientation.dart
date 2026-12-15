@@ -15,14 +15,14 @@ class ServiceMngOrientation extends ChangeNotifier {
   int get quarterTurns => _quarterTurns;
 
   ServiceMngOrientation({required this.settings}) {
-    _lastOrientation = settings.appOrientation;
-    _applyOrientationMode(settings.appOrientation);
+    _lastOrientation = settings.orientation;
+    _applyOrientationMode(settings.orientation);
     settings.addListener(_onSettingsChanged);
     _startListening();
   }
 
   void _onSettingsChanged() {
-    final current = settings.appOrientation;
+    final current = settings.orientation;
     if (current == _lastOrientation) return;
     _lastOrientation = current;
     _applyOrientationMode(current);
@@ -45,7 +45,7 @@ class ServiceMngOrientation extends ChangeNotifier {
   void _startListening() {
     _subscription?.cancel();
     _subscription = accelerometerEventStream().listen((AccelerometerEvent event) {
-      final orientation = settings.appOrientation;
+      final orientation = settings.orientation;
 
       // Khi cài đặt Dọc: không dùng cảm biến, không vẽ lại
       if (orientation == AppOrientation.portrait) return;

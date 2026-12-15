@@ -1,3 +1,4 @@
+// File: Runner/MetalVideoEncoder.swift
 import Foundation
 import AVFoundation
 import CoreGraphics

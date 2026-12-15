@@ -1,5 +1,6 @@
 // File: lib/core_link/widgets/widget_rotated_dropdown.dart
 
+import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:flutter/material.dart';
 
 class WidgetRotatedDropdown<T> extends StatelessWidget {
@@ -7,7 +8,6 @@ class WidgetRotatedDropdown<T> extends StatelessWidget {
   final List<T> items;
   final String Function(T) labelBuilder;
   final ValueChanged<T> onChanged;
-  final int quarterTurns;
 
   const WidgetRotatedDropdown({
     super.key,
@@ -15,11 +15,11 @@ class WidgetRotatedDropdown<T> extends StatelessWidget {
     required this.items,
     required this.labelBuilder,
     required this.onChanged,
-    required this.quarterTurns,
   });
 
   @override
   Widget build(BuildContext context) {
+    final quarterTurns = OrientationScope.of(context).quarterTurns;
     return PopupMenuButton<T>(
       initialValue: value,
       onSelected: onChanged,

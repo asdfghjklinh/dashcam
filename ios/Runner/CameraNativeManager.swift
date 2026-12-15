@@ -1,3 +1,4 @@
+// File: ios/Runner/CameraNativeManager.swift
 import Foundation
 import AVFoundation
 import Flutter
@@ -5,23 +6,37 @@ import CoreMotion
 import CoreLocation
 import QuartzCore
 
-// resolution: "360p", "480p", "540p", "720p", "1080p", "1440p", "4k"
-// speedUnit: "kmh", "mph"
-// laneConfidenceLevel: "very_high" (>=81) | "high" (>=61) | "medium" (>=41) | "low" (>=21) | "very_low" (>=1) | "off"
+// Khoá nhận từ Dart (xem ControllerNativeCamera._buildSettingsPayload):
+//   resolution: "360p" | "480p" | "540p" | "720p" | "1080p" | "1440p" | "4k"
+//   orientation: "portrait" | "landscape" | "auto"
+//   speedUnit: "kmh" | "mph"          roadType: "street" | "highway"
+//   aiDetectCar / aiDetectLane: "turnOff" | "veryLow" | "low" | "medium" | "high" | "veryHigh"  (tần suất lấy mẫu)
+//   boundingLabel: "turnOff" | "distance" | "stopTime" | "showBoth"
+//   soundDistanceAlert, showCarBounding, showLaneBounding: Bool
+
+enum BoundingLabelMode: String {
+    case turnOff, distance, stopTime, showBoth
+
+    init(dartKey: String?) {
+        self = BoundingLabelMode(rawValue: dartKey ?? "") ?? .distance
+    }
+
+    var showsDistance: Bool { self == .distance || self == .showBoth }
+    var showsStopTime: Bool { self == .stopTime || self == .showBoth }
+}
+
 struct DashcamRuntimeSettings {
     var resolution: String = "720p"
-    var screenOrientation: String = "auto"
+    var orientation: String = "auto"
     var appName: String = "Dashcam"
     var speedUnit: String = "kmh"
-    var frontVehicleDetection: Bool = true
-    var distanceMeasurement: Bool = true
-    var safetyDistanceAlert: Bool = true
-    var alertDistanceMeters: Double = 35.0
-    var screenAlert: Bool = true
-    var soundAlert: Bool = true
-    var aiDetectionFrequency: String = "very_low"
-    var roadType: String = "street" // "street" (mặc định) | "highway"
-    var laneConfidenceLevel: String = "medium" // medium, very_high
+    var roadType: String = "street"
+    var soundDistanceAlert: Bool = true
+    var aiDetectCar: SamplingLevel = .veryLow
+    var showCarBounding: Bool = true
+    var boundingLabel: BoundingLabelMode = .distance
+    var aiDetectLane: SamplingLevel = .veryLow
+    var showLaneBounding: Bool = true
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -36,6 +51,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let threatAnalyzer = VehicleThreatAnalyzer()
     private let videoEncoder = MetalVideoEncoder()
     private let overlayRenderer = TelemetryOverlayRenderer()
+    private let powerGovernor = PowerGovernor()
 
     private let detectionLock = NSLock()
     private var storedDetections: [DetectedObject] = []
@@ -56,6 +72,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var lastAlertTime: Date = .distantPast
     private var frameCounter: Int = 0
     private var lastLaneStatus: (trusted: Bool, confidence: Int, time: CFTimeInterval)?
+    private var cachedLaneShape: LaneOverlayShape?
+    private var cachedLaneShapeVersion = -1
+    private var lastLaneShapeTime: CFTimeInterval = 0
 
     private lazy var dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -66,7 +85,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return formatter
     }()
 
-    /// Payload: distance, unit, screenAlert, soundAlert, reason ("distance"|"ttc"), laneConfidence (Int, 0 nếu không dùng làn)
+    /// Chỉ gửi khi: soundDistanceAlert bật VÀ nhận diện xe + làn đều không "turnOff" VÀ có xe CÙNG LÀN vi phạm.
+    /// Payload: distance, unit ("m"|"ft"), reason ("distance"|"ttc"), laneConfidence (Int). Dart phát tiếng píp píp.
+    /// (soundAlert / screenAlert luôn true, giữ lại cho tương thích mã Dart cũ)
     var onSafetyAlert: (([String: Any]) -> Void)?
     /// Payload: enabled, trusted, confidence, minConfidence, source
     var onLaneStatus: (([String: Any]) -> Void)?
@@ -100,88 +121,67 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     // MARK: - Settings
 
-    private var isAIEnabled: Bool {
-        settings.frontVehicleDetection || settings.distanceMeasurement
+    /// Độ tin cậy tối thiểu để dùng làn (vẽ + xét cùng làn + cảnh báo). Thấp hơn: coi như chưa biết làn -> không cảnh báo.
+    private let laneTrustMinConfidence = 50
+
+    /// Thời gian ước lượng dừng sau khi đạp phanh = v / a, a = 7 m/s² (đường khô, ~0.7g). Ước lượng, chỉnh theo ý.
+    private let brakingDecelMps2 = 7.0
+
+    private var isCarSamplingOn: Bool { settings.aiDetectCar != .turnOff }
+    private var isLaneSamplingOn: Bool { settings.aiDetectLane != .turnOff }
+
+    /// Đánh giá vi phạm (khung đỏ + cảnh báo) cần biết xe LẪN làn, nên chỉ có khi cả hai đều bật.
+    private var isViolationCheckOn: Bool { isCarSamplingOn && isLaneSamplingOn }
+
+    /// Tiếng píp chỉ phát khi bật cài đặt VÀ cả nhận diện xe lẫn làn không tắt
+    private var isSoundAlertOn: Bool { settings.soundDistanceAlert && isViolationCheckOn }
+
+    /// Chạy model xe chỉ khi có thứ dùng đến kết quả (khung, nhãn hoặc cảnh báo) -> tiết kiệm pin
+    private var needsCarDetection: Bool {
+        isCarSamplingOn && (settings.showCarBounding || settings.boundingLabel != .turnOff || isSoundAlertOn)
     }
 
-    private var isLaneDetectionEnabled: Bool {
-        settings.safetyDistanceAlert && settings.laneConfidenceLevel != "off" && isAIEnabled
-    }
-
-    private var minLaneConfidence: Int {
-        switch settings.laneConfidenceLevel {
-        case "very_high": return 81
-        case "high":      return 61
-        case "low":       return 21
-        case "very_low":  return 1
-        default:          return 41 // "medium"
-        }
+    /// Làn cần cho: vẽ làn, cảnh báo, hoặc phân loại xe (ẩn xe ngược chiều / xe đỗ lề đường)
+    private var needsLaneDetection: Bool {
+        isLaneSamplingOn && (settings.showLaneBounding || isSoundAlertOn || needsCarDetection)
     }
 
     private func refreshDerivedSettings() {
-        // Có nhận diện làn: cổng thô rộng để thấy cả xe làn bên cạnh (vẽ khung xanh). Tắt: chỉ xét quanh trục đường.
-        visionDetector.corridorGateHalfWidthMeters = isLaneDetectionEnabled ? 6.5 : 3.0
-        if !isLaneDetectionEnabled {
-            laneEstimator.reset()
-        }
+        // Có nhận diện làn: cổng thô rộng để thấy cả xe làn bên cạnh. Không: chỉ xét quanh trục đường.
+        visionDetector.corridorGateHalfWidthMeters = needsLaneDetection ? 6.5 : 3.0
+        // `.turnOff` reset trạng thái và giải phóng model CoreML; mức khác nạp trước model
+        laneEstimator.frequency = needsLaneDetection ? settings.aiDetectLane : .turnOff
+        if !needsLaneDetection { cachedLaneShape = nil }
+        if !needsCarDetection { threatAnalyzer.reset() }
     }
 
     func applySettings(_ args: [String: Any]?) {
         guard let args = args else { return }
 
         let oldResolution = settings.resolution
-        let oldOrientation = settings.screenOrientation
+        let oldOrientation = settings.orientation
 
-        if let res = args["videoResolution"] as? String {
-            settings.resolution = res.lowercased()
-        }
-        if let ori = args["screenOrientation"] as? String {
-            settings.screenOrientation = ori.lowercased()
-        }
-        if let appName = args["appName"] as? String, !appName.isEmpty {
-            settings.appName = appName
-        }
-        if let speedUnit = args["speedUnit"] as? String {
-            settings.speedUnit = speedUnit.lowercased()
-        }
-        if let fvd = args["frontVehicleDetection"] as? Bool {
-            settings.frontVehicleDetection = fvd
-        }
-        if let dm = args["distanceMeasurement"] as? Bool {
-            settings.distanceMeasurement = dm
-        }
-        if let sda = args["safetyDistanceAlert"] as? Bool {
-            settings.safetyDistanceAlert = sda
-        }
-        if let alertDist = args["alertDistanceMeters"] as? Double {
-            settings.alertDistanceMeters = alertDist
-        } else if let alertDistInt = args["alertDistanceMeters"] as? Int {
-            settings.alertDistanceMeters = Double(alertDistInt)
-        }
-        if let scrAlert = args["screenAlert"] as? Bool {
-            settings.screenAlert = scrAlert
-        }
-        if let sndAlert = args["soundAlert"] as? Bool {
-            settings.soundAlert = sndAlert
-        }
-        if let freq = args["aiDetectionFrequency"] as? String {
-            settings.aiDetectionFrequency = freq.lowercased()
-        }
-        if let road = args["roadType"] as? String {
-            settings.roadType = road.lowercased()
-        }
-        if let lane = args["laneConfidenceLevel"] as? String {
-            settings.laneConfidenceLevel = lane.lowercased()
-        }
+        if let v = args["resolution"] as? String { settings.resolution = v.lowercased() }
+        if let v = args["orientation"] as? String { settings.orientation = v.lowercased() }
+        if let v = args["appName"] as? String, !v.isEmpty { settings.appName = v }
+        if let v = args["speedUnit"] as? String { settings.speedUnit = v.lowercased() }
+        if let v = args["roadType"] as? String { settings.roadType = v.lowercased() }
+        if let v = args["soundDistanceAlert"] as? Bool { settings.soundDistanceAlert = v }
+        if let v = args["aiDetectCar"] as? String { settings.aiDetectCar = SamplingLevel(dartKey: v) }
+        if let v = args["showCarBounding"] as? Bool { settings.showCarBounding = v }
+        if let v = args["boundingLabel"] as? String { settings.boundingLabel = BoundingLabelMode(dartKey: v) }
+        if let v = args["aiDetectLane"] as? String { settings.aiDetectLane = SamplingLevel(dartKey: v) }
+        if let v = args["showLaneBounding"] as? Bool { settings.showLaneBounding = v }
 
         currentTelemetry.appName = settings.appName
         currentTelemetry.speedUnit = settings.speedUnit
-        currentTelemetry.showBoundingBox = settings.frontVehicleDetection
-        currentTelemetry.showDistance = settings.distanceMeasurement
+        currentTelemetry.showBoundingBox = settings.showCarBounding
+        currentTelemetry.showDistance = settings.boundingLabel.showsDistance
+        currentTelemetry.showStopTime = settings.boundingLabel.showsStopTime
 
         refreshDerivedSettings()
 
-        if !isRecording && oldOrientation != settings.screenOrientation {
+        if !isRecording && oldOrientation != settings.orientation {
             lockedRecordingOverlayOrientation = nil
         }
 
@@ -232,17 +232,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
-    /// very_low ≈8%, low 20%, medium 50%, high 75%, very_high 100% số frame. Detector tự xen 1 lượt full-frame / 3 lượt ROI.
-    private func shouldRunAIOnCurrentFrame() -> Bool {
+    /// Nhận diện xe theo tỉ lệ số frame của mức aiDetectCar: veryLow ~8%, low 20%, medium 50%, high 75%, veryHigh 100%.
+    /// Detector tự xen 1 lượt full-frame / 3 lượt ROI. Máy nóng / Low Power thì tự hạ một mức.
+    private func shouldRunCarDetectionOnCurrentFrame(now: CFTimeInterval) -> Bool {
         frameCounter &+= 1
-        let idx = frameCounter
-        switch settings.aiDetectionFrequency {
-        case "low":       return idx % 5 == 0
-        case "medium":    return idx % 2 == 0
-        case "high":      return idx % 4 != 0
-        case "very_high": return true
-        default:          return idx % 12 == 0 // "very_low"
-        }
+        return powerGovernor.effective(settings.aiDetectCar, now: now).samplesFrame(index: frameCounter)
     }
 
     // MARK: - Sensors / GPS
@@ -319,7 +313,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     private func resolveOverlayOrientation() -> AVCaptureVideoOrientation {
-        let mode = settings.screenOrientation
+        let mode = settings.orientation
         if mode == "portrait" { return .portrait }
 
         if isRecording, let locked = lockedRecordingOverlayOrientation {
@@ -358,10 +352,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return 100.0
     }
 
-    // MARK: - Cảnh báo & trạng thái làn (gửi sang Dart; Dart quyết định phát âm thanh)
+    // MARK: - Cảnh báo & trạng thái làn (gửi sang Dart; Dart phát âm thanh)
 
     private func emitAlertIfNeeded(_ alert: ThreatAlert?, laneConfidence: Int) {
-        guard let alert = alert, settings.safetyDistanceAlert else { return }
+        guard let alert = alert else { return }
 
         let now = Date()
         guard now.timeIntervalSince(lastAlertTime) >= 2.5 else { return }
@@ -373,10 +367,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         onSafetyAlert?([
             "distance": displayDistance,
             "unit": isMetric ? "m" : "ft",
-            "screenAlert": settings.screenAlert,
-            "soundAlert": settings.soundAlert,
             "reason": alert.reason,
-            "laneConfidence": laneConfidence
+            "laneConfidence": laneConfidence,
+            "soundAlert": true,
+            "screenAlert": true
         ])
     }
 
@@ -388,7 +382,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             if lastLaneStatus != nil {
                 lastLaneStatus = nil
                 onLaneStatus?(["enabled": false, "trusted": false, "confidence": 0,
-                               "minConfidence": 0, "source": "none"])
+                               "minConfidence": 0, "source": "none",
+                               "frequency": settings.aiDetectLane.rawValue, "modelActive": false])
             }
             return
         }
@@ -403,8 +398,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             "enabled": true,
             "trusted": trusted,
             "confidence": confidence,
-            "minConfidence": minLaneConfidence,
-            "source": corridor?.source.rawValue ?? "none"
+            "minConfidence": laneTrustMinConfidence,
+            "source": corridor?.source.rawValue ?? "none",
+            "frequency": settings.aiDetectLane.rawValue,
+            "modelActive": laneEstimator.isModelActive
         ])
     }
 
@@ -494,52 +491,75 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         let now = CACurrentMediaTime()
         let egoSpeedMps = max(0.0, currentTelemetry.speedKmh / 3.6)
 
+        let laneOn = needsLaneDetection
+        let carOn = needsCarDetection
+
         var objectsToDraw: [DetectedObject] = []
         var laneShape: LaneOverlayShape?
+        var corridor: LaneCorridor?
 
-        if isAIEnabled {
-            // 1. Làn đường (CV cổ điển + quỹ đạo), tự giới hạn ~6 Hz
-            let laneEnabled = isLaneDetectionEnabled
-            if laneEnabled {
-                laneEstimator.process(
-                    pixelBuffer: rawPixelBuffer,
-                    orientation: overlayOrientation,
-                    egoSpeedMps: egoSpeedMps,
-                    curvature: currentCurvature(speedMps: egoSpeedMps)
-                )
-            }
+        // 1. Làn đường lai (model CoreML + CV + quỹ đạo), tự giới hạn theo aiDetectLane
+        if laneOn {
+            laneEstimator.process(
+                pixelBuffer: rawPixelBuffer,
+                orientation: overlayOrientation,
+                egoSpeedMps: egoSpeedMps,
+                curvature: currentCurvature(speedMps: egoSpeedMps)
+            )
+            corridor = laneEstimator.latestCorridor(for: overlayOrientation)
+        }
+        let laneTrusted = laneOn && (corridor?.confidence ?? 0) >= laneTrustMinConfidence
 
-            // 2. Detect xe theo tần suất cài đặt
-            if shouldRunAIOnCurrentFrame() {
+        // 2. Xe: detect theo aiDetectCar, rồi phân loại + quyết định vẽ / đỏ / cảnh báo
+        if carOn {
+            if shouldRunCarDetectionOnCurrentFrame(now: now) {
                 visionDetector.processFrame(pixelBuffer: rawPixelBuffer, orientation: overlayOrientation)
             }
 
-            // 3. Phân loại + quyết định vẽ / cảnh báo
-            let corridor = laneEnabled ? laneEstimator.latestCorridor(for: overlayOrientation) : nil
             let result = threatAnalyzer.analyze(
                 tracks: detections(for: overlayOrientation),
                 corridor: corridor,
                 settings: ThreatSettings(
-                    safetyAlertEnabled: settings.safetyDistanceAlert,
-                    screenAlertEnabled: settings.screenAlert,
-                    laneDetectionEnabled: laneEnabled,
-                    minLaneConfidence: minLaneConfidence
+                    safetyAlertEnabled: isViolationCheckOn,
+                    laneDetectionEnabled: laneOn,
+                    minLaneConfidence: laneTrustMinConfidence
                 ),
                 egoSpeedMps: egoSpeedMps,
                 thresholdMeters: requiredSafeDistanceMeters(forSpeedKmh: currentTelemetry.speedKmh, roadType: settings.roadType),
                 now: now
             )
-
             objectsToDraw = result.visibleObjects
-            if result.laneTrusted { laneShape = corridor?.overlayShape() }
 
-            emitAlertIfNeeded(result.alert, laneConfidence: laneEnabled ? (corridor?.confidence ?? 0) : 0)
-            publishLaneStatus(enabled: laneEnabled, corridor: corridor, trusted: result.laneTrusted)
+            // Chỉ phát tín hiệu píp khi bật cài đặt; khung đỏ thì hiện bất cứ khi nào vi phạm (cần xe + làn)
+            if isSoundAlertOn {
+                emitAlertIfNeeded(result.alert, laneConfidence: corridor?.confidence ?? 0)
+            }
         } else {
             storeDetections([], orientation: overlayOrientation)
             threatAnalyzer.reset()
-            publishLaneStatus(enabled: false, corridor: nil, trusted: false)
         }
+
+        publishLaneStatus(enabled: laneOn, corridor: corridor, trusted: laneTrusted)
+
+        // 3. Đa giác làn: dựng lại theo tần suất vẽ; giữa hai lần dùng lại hình cũ (renderer cache theo version)
+        if settings.showLaneBounding, laneTrusted, let c = corridor {
+            let interval = 1.0 / max(0.5, laneEstimator.overlayRefreshHz)
+            if cachedLaneShape == nil || (c.version != cachedLaneShapeVersion && now - lastLaneShapeTime >= interval) {
+                cachedLaneShape = c.overlayShape()
+                cachedLaneShapeVersion = c.version
+                lastLaneShapeTime = now
+            }
+            laneShape = cachedLaneShape
+        } else {
+            cachedLaneShape = nil
+        }
+
+        // 4. Thời gian dừng ước lượng (nhãn phía trên khung xe)
+        // TODO: Debug
+        // Vận tốc dưới 1.5 m/s (5.4 km/h) trả về nil
+        // currentTelemetry.stopTimeSeconds = egoSpeedMps >= 1.5 ? egoSpeedMps / brakingDecelMps2 : nil
+        currentTelemetry.stopTimeSeconds = egoSpeedMps >= 0 ? egoSpeedMps / brakingDecelMps2 : nil
+        // TODO: Debug
 
         let renderedPixelBuffer = overlayRenderer.renderOverlay(
             on: rawPixelBuffer,

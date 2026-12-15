@@ -7,27 +7,19 @@ import 'package:dashcam/app/settings/provider_settings.dart';
 class ControllerNativeCamera {
   static const MethodChannel _channel = MethodChannel('com.app.dashcam/recorder');
 
-  static double _resolveAlertDistanceMeters(ProviderSettings settings) {
-    final value = settings.alertDistanceInCurrentUnit;
-    if (settings.speedUnit == SpeedUnitOption.mph) {
-      return value * 0.3048;
-    }
-    return value;
-  }
-
   static Map<String, dynamic> _buildSettingsPayload(ProviderSettings settings) {
     return {
-      'videoResolution': settings.videoResolution.key, // '720p', '1080p', '4k'
-      'appOrientation': settings.appOrientation.key, // 'portrait', 'landscape', 'auto'
       'appName': 'Dashcam',
+      'orientation': settings.orientation.key, // 'portrait', 'landscape', 'auto'
+      'resolution': settings.resolution.key,
       'speedUnit': settings.speedUnit.key, // 'kmh', 'mph'
-      'frontVehicleDetection': settings.frontVehicleDetection,
-      'distanceMeasurement': settings.distanceMeasurement,
-      'safetyDistanceAlert': settings.safetyDistanceAlert,
-      'alertDistanceMeters': _resolveAlertDistanceMeters(settings),
-      'screenAlert': settings.screenAlert,
-      'soundAlert': settings.soundAlert,
+      'roadType': settings.roadType.key,
+      'soundDistanceAlert': settings.soundDistanceAlert,
       'aiDetectCar': settings.aiDetectCar.key,
+      'showCarBounding': settings.showCarBounding,
+      'boundingLabel': settings.boundingLabel.key,
+      'aiDetectLane': settings.aiDetectLane.key,
+      'showLaneBounding': settings.showLaneBounding,
     };
   }
 

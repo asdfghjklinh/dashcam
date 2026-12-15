@@ -33,13 +33,13 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   final double maxThumbSize = ProviderSettings.thumbSizeMax;
 
   void _zoomIn(ProviderSettings settings) {
-    if (settings.thumbnailSize < maxThumbSize) {
+    if (settings.thumbSize < maxThumbSize) {
       settings.increaseThumbnailSize();
     }
   }
 
   void _zoomOut(ProviderSettings settings) {
-    if (settings.thumbnailSize > minThumbSize) {
+    if (settings.thumbSize > minThumbSize) {
       settings.decreaseThumbnailSize();
     }
   }
@@ -124,7 +124,7 @@ class _WidgetGalleryState extends State<WidgetGallery> {
   @override
   Widget build(BuildContext context) {
     final settings = SettingsScope.of(context);
-    final double thumbSize = settings.thumbnailSize.clamp(
+    final double thumbSize = settings.thumbSize.clamp(
       minThumbSize,
       maxThumbSize,
     );

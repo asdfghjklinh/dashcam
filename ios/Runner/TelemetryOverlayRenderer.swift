@@ -1,3 +1,4 @@
+// File: ios/Runner/TelemetryOverlayRenderer.swift
 import CoreImage
 import CoreGraphics
 import UIKit
@@ -10,8 +11,10 @@ struct TelemetryData {
     var speedUnit: String = "kmh"
     var latitude: Double = 0.0
     var longitude: Double = 0.0
-    var showBoundingBox: Bool = true
-    var showDistance: Bool = true
+    var showBoundingBox: Bool = true       // Khung quanh xe (xanh / đỏ khi vi phạm)
+    var showDistance: Bool = true          // Nhãn khoảng cách, dưới khung
+    var showStopTime: Bool = false         // Nhãn thời gian dừng, trên khung
+    var stopTimeSeconds: Double? = nil     // Thời gian ước lượng dừng được sau khi đạp phanh (nil: chưa đủ tốc độ)
 
     var formattedSpeed: String {
         if speedUnit == "mph" {
@@ -117,10 +120,42 @@ class TelemetryOverlayRenderer {
         }
     }
 
+    /// Nhãn (khoảng cách / thời gian dừng) đã xoay đúng chiều người xem và đặt cạnh khung xe.
+    private func labelLayer(
+        text: String,
+        prefix: String,
+        isDanger: Bool,
+        bufferBox: CGRect,
+        above: Bool,
+        orientation: AVCaptureVideoOrientation,
+        bufferWidth: CGFloat,
+        bufferHeight: CGFloat
+    ) -> CIImage? {
+        let key = "\(prefix)_\(isDanger ? "danger" : "safe")_\(text)"
+        guard let rawBadge = cachedTextCIImage(
+            key: key,
+            text: text,
+            attributes: isDanger ? dangerBadgeAttributes : safeBadgeAttributes
+        ) else { return nil }
+
+        let rotated = rotateBadgeForViewer(rawBadge, orientation: orientation)
+        let origin = distanceBadgeBufferOrigin(
+            bufferBox: bufferBox,
+            rotatedBadgeSize: rotated.extent.size,
+            orientation: orientation,
+            above: above,
+            bufferWidth: bufferWidth,
+            bufferHeight: bufferHeight
+        )
+        return rotated.transformed(by: CGAffineTransform(translationX: origin.x, y: origin.y))
+    }
+
+    /// `above` = phía TRÊN khung theo chiều người xem; ngược lại là phía dưới.
     private func distanceBadgeBufferOrigin(
         bufferBox: CGRect,
         rotatedBadgeSize: CGSize,
         orientation: AVCaptureVideoOrientation,
+        above: Bool,
         bufferWidth: CGFloat,
         bufferHeight: CGFloat
     ) -> CGPoint {
@@ -134,14 +169,14 @@ class TelemetryOverlayRenderer {
 
         switch orientation {
         case .landscapeLeft:
-            desiredX = bufferBox.minX - rw - gap
+            desiredX = above ? bufferBox.maxX + gap : bufferBox.minX - rw - gap
             desiredY = bufferBox.maxY - rh
         case .landscapeRight:
-            desiredX = bufferBox.maxX + gap
+            desiredX = above ? bufferBox.minX - rw - gap : bufferBox.maxX + gap
             desiredY = bufferBox.minY
         default:
             desiredX = bufferBox.minX
-            desiredY = bufferBox.minY - rh - gap
+            desiredY = above ? bufferBox.maxY + gap : bufferBox.minY - rh - gap
         }
 
         return CGPoint(
@@ -164,13 +199,13 @@ class TelemetryOverlayRenderer {
 
         var composite = CIImage(cvPixelBuffer: pixelBuffer)
 
-        // Lớp phủ làn đường (xanh lá mờ) nằm dưới khung xe
+        // Lớp phủ làn đường (xanh dương nhạt, trong suốt) nằm dưới khung xe
         if let lane = laneOverlay,
            let laneImage = laneOverlayImage(lane, orientation: orientation, bufferWidth: width, bufferHeight: height) {
             composite = laneImage.composited(over: composite)
         }
 
-        if telemetry.showBoundingBox || telemetry.showDistance {
+        if telemetry.showBoundingBox || telemetry.showDistance || (telemetry.showStopTime && telemetry.stopTimeSeconds != nil) {
             let isMetric = telemetry.speedUnit != "mph"
 
             for object in detectedObjects {
@@ -201,24 +236,19 @@ class TelemetryOverlayRenderer {
                         ? Double(object.distanceMeters)
                         : Double(object.distanceMeters) * 3.28084
                     let distText = String(format: "%.1f %@", distValue, isMetric ? "m" : "ft")
-                    let cacheKey = "dist_\(object.isDanger ? "danger" : "safe")_\(distText)"
+                    if let layer = labelLayer(text: distText, prefix: "dist", isDanger: object.isDanger,
+                                              bufferBox: bufferBox, above: false,
+                                              orientation: orientation, bufferWidth: wCG, bufferHeight: hCG) {
+                        composite = layer.composited(over: composite)
+                    }
+                }
 
-                    if let rawBadge = cachedTextCIImage(
-                        key: cacheKey,
-                        text: distText,
-                        attributes: object.isDanger ? dangerBadgeAttributes : safeBadgeAttributes
-                    ) {
-                        let rotatedBadge = rotateBadgeForViewer(rawBadge, orientation: orientation)
-                        let origin = distanceBadgeBufferOrigin(
-                            bufferBox: bufferBox,
-                            rotatedBadgeSize: rotatedBadge.extent.size,
-                            orientation: orientation,
-                            bufferWidth: wCG,
-                            bufferHeight: hCG
-                        )
-                        composite = rotatedBadge
-                            .transformed(by: CGAffineTransform(translationX: origin.x, y: origin.y))
-                            .composited(over: composite)
+                if telemetry.showStopTime, let st = telemetry.stopTimeSeconds {
+                    let stopText = String(format: "%.1fs", st)
+                    if let layer = labelLayer(text: stopText, prefix: "stop", isDanger: object.isDanger,
+                                              bufferBox: bufferBox, above: true,
+                                              orientation: orientation, bufferWidth: wCG, bufferHeight: hCG) {
+                        composite = layer.composited(over: composite)
                     }
                 }
             }
@@ -253,7 +283,7 @@ class TelemetryOverlayRenderer {
 
     // MARK: - Lớp phủ làn đường
 
-    /// Vẽ đa giác làn vào bitmap 1/4 kích thước buffer (chỉ khi làn đổi), Core Image phóng to lúc ghép.
+    /// Vẽ đa giác làn (kéo dài tới chân trời) vào bitmap 1/4 kích thước buffer (chỉ khi làn đổi), Core Image phóng to lúc ghép.
     private func laneOverlayImage(
         _ shape: LaneOverlayShape,
         orientation: AVCaptureVideoOrientation,
@@ -292,11 +322,11 @@ class TelemetryOverlayRenderer {
         for p in leftPts.dropFirst() { ctx.addLine(to: p) }
         for p in rightPts.reversed() { ctx.addLine(to: p) }
         ctx.closePath()
-        ctx.setFillColor(CGColor(red: 0.0, green: 0.9, blue: 0.4, alpha: 0.22))
+        ctx.setFillColor(CGColor(red: 0.35, green: 0.70, blue: 1.0, alpha: 0.28))   // xanh dương nhạt, trong suốt
         ctx.fillPath()
 
         // Hai vạch biên
-        ctx.setStrokeColor(CGColor(red: 0.0, green: 0.95, blue: 0.4, alpha: 0.6))
+        ctx.setStrokeColor(CGColor(red: 0.45, green: 0.78, blue: 1.0, alpha: 0.75))
         ctx.setLineWidth(2.0)
         for pts in [leftPts, rightPts] {
             guard let s = pts.first else { continue }
