@@ -78,4 +78,25 @@ class ControllerNativeCamera {
       debugPrint('❌ [ControllerNativeCamera] dispose lỗi: $e');
     }
   }
+
+  static void listenNativeEvents({
+    required void Function(Map<String, dynamic> alert) onSafetyAlert,
+    void Function(Map<String, dynamic> status)? onLaneStatus,
+  }) {
+    _channel.setMethodCallHandler((call) async {
+      final args = Map<String, dynamic>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'onSafetyAlert':
+        // args: distance, unit ('m'|'ft'), reason ('distance'|'ttc'), laneConfidence
+        // Native chỉ gửi khi soundDistanceAlert bật, xe + làn đều không turnOff và có xe CÙNG LÀN vi phạm.
+          onSafetyAlert(args);
+          break;
+        case 'onLaneStatus':
+        // args: enabled, trusted, confidence, minConfidence, source ('hybrid'|'vision'|'visionOneLine'|'trajectory'|'none'),
+        //       frequency, modelActive
+          onLaneStatus?.call(args);
+          break;
+      }
+    });
+  }
 }

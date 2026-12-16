@@ -1,14 +1,34 @@
 // File: ios/Runner/Lane/SamplingLevel.swift
 import Foundation
 
+/// Tham số thử nghiệm nhận diện làn (có thể đổi lúc chạy qua khoá Dart tuỳ chọn, xem CameraNativeManager.applySettings)
+enum LaneTuning {
+    /// Trên frame CV: dùng mặt nạ model gần nhất để lọc ridge + thêm điểm bỏ phiếu (lai).
+    /// Trên frame model: có chạy thêm ridge CV để trộn hay không (chỉ khi cvSupportPercent > 0).
+    /// false = hai phương pháp chạy tách rời hoàn toàn (tiện so sánh A/B thuần).
+    static var fuseModelIntoCV = true
+
+    /// Làn ổn định lâu thì tự đẩy thêm frame sang CV (rẻ hơn). Không áp dụng khi cvSupportPercent == 0 (model thuần).
+    static var adaptiveStability = true
+
+    /// Chân trời từ độ nghiêng điện thoại (gia tốc kế/con quay) thay vì hằng số hiệu chuẩn; vẫn được tinh chỉnh bằng giao điểm hai vạch.
+    static var useIMUHorizon = true
+
+    /// Cắt đa giác vẽ làn theo đoạn đường mà model thấy được (mặt nạ "mặt đường")
+    static var clipOverlayToRoadExtent = true
+
+    /// Mép táp lô mặc định (tỉ lệ chiều cao ảnh) khi model không cho biết
+    static let defaultDashboardTopFraction: CGFloat = 0.90
+}
+
 /// Mức tần suất lấy mẫu do Dart gửi xuống (AiDetectCar / AiDetectLane). Giá trị thô khớp `key` của enum Dart.
 enum SamplingLevel: String, CaseIterable {
     case turnOff                    // Không chạy model
-    case veryLow                    // 5-10% số mẫu, tối ưu cho quay phim liên tục 3-5 giờ
-    case low                        // 20-25%
-    case medium                     // 45-55%
-    case high                       // 75%
-    case veryHigh                   // 95-100%
+    case veryLow
+    case low
+    case medium
+    case high
+    case veryHigh
 
     init(dartKey: String?) {
         self = SamplingLevel(rawValue: dartKey ?? "") ?? .veryLow
@@ -32,21 +52,73 @@ enum SamplingLevel: String, CaseIterable {
         return SamplingLevel.allCases.first { $0.rank == target } ?? .veryLow
     }
 
-    /// Có chạy ở frame thứ `index` không (dùng cho nhận diện xe, theo tỉ lệ số frame):
-    /// veryLow 1/12 (~8%), low 1/5 (20%), medium 1/2 (50%), high 3/4 (75%), veryHigh mọi frame.
-    func samplesFrame(index: Int) -> Bool {
+    // MARK: Ngưỡng lấy mẫu (% số frame quay được đem ra xử lý)
+
+    /// 5-95% chia 5 vùng rộng 18: veryLow 5-23, low 23-41, medium 41-59, high 59-77, veryHigh 77-95
+    var percentBand: ClosedRange<Double> {
         switch self {
-        case .turnOff:  return false
-        case .veryLow:  return index % 12 == 0
-        case .low:      return index % 5 == 0
-        case .medium:   return index % 2 == 0
-        case .high:     return index % 4 != 0
-        case .veryHigh: return true
+        case .turnOff:  return 0...0
+        case .veryLow:  return 5...23
+        case .low:      return 23...41
+        case .medium:   return 41...59
+        case .high:     return 59...77
+        case .veryHigh: return 77...95
+        }
+    }
+
+    /// Giá trị giữa vùng: 14 / 32 / 50 / 68 / 86
+    var defaultPercent: Double {
+        (percentBand.lowerBound + percentBand.upperBound) / 2
+    }
+
+    /// Dart có thể gửi % cụ thể để nâng / hạ tải, nhưng luôn bị giữ trong vùng của mức đã chọn.
+    func clampedPercent(_ requested: Double?) -> Double {
+        guard self != .turnOff else { return 0 }
+        guard let r = requested, r.isFinite else { return defaultPercent }
+        return min(max(r, percentBand.lowerBound), percentBand.upperBound)
+    }
+
+    // MARK: Tỉ lệ CV + quỹ đạo cảm biến (CHỈ cho nhận diện làn)
+
+    /// Trong số frame làn được phép xử lý ở mức này, bao nhiêu % là frame CV + dự đoán quỹ đạo cảm biến chen vào,
+    /// phần còn lại là frame model.
+    ///   0   = 100% model thuần (không CV, không cảm biến)
+    ///   100 = 100% CV + quỹ đạo (không dùng model)
+    /// Các giá trị dưới đây để THỬ NGHIỆM, sửa tuỳ ý (0...100).
+    var cvSupportPercent: Int {
+        let onlyCV = 100
+        let onlyModel = 0
+        let halfCV = 50
+        
+        let retVal = onlyModel
+        switch self {
+        case .turnOff:  return retVal
+        case .veryLow:  return retVal
+        case .low:      return retVal
+        case .medium:   return retVal
+        case .high:     return retVal
+        case .veryHigh: return retVal
         }
     }
 }
 
+/// Lấy mẫu đúng tỉ lệ % số frame (thuật toán tích luỹ kiểu Bresenham, không dồn cục)
+struct FractionSampler {
+    private var acc = 0.0
+
+    mutating func next(percent: Double) -> Bool {
+        guard percent > 0 else { return false }
+        acc += min(percent, 100) / 100
+        if acc >= 1 {
+            acc -= 1
+            return true
+        }
+        return false
+    }
+}
+
 /// Hạ mức khi máy nóng / Low Power Mode để chuyến đi dài không làm máy quá tải. Đọc trạng thái hệ thống mỗi 5 giây.
+/// Có thể tắt (`nativeAutoThrottle = false`) khi tầng Dart đã tự điều phối tải.
 final class PowerGovernor {
     private var cachedAt: TimeInterval = 0
     private var thermal: ProcessInfo.ThermalState = .nominal
@@ -59,8 +131,15 @@ final class PowerGovernor {
         lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
-    var isCritical: Bool { thermal == .critical }
-    var isLowPower: Bool { lowPower }
+    func isCritical(now: TimeInterval) -> Bool {
+        refresh(now: now)
+        return thermal == .critical
+    }
+
+    func isLowPower(now: TimeInterval) -> Bool {
+        refresh(now: now)
+        return lowPower
+    }
 
     func effective(_ level: SamplingLevel, now: TimeInterval) -> SamplingLevel {
         refresh(now: now)
@@ -74,61 +153,14 @@ final class PowerGovernor {
         if lowPower { l = l.lowered(by: 1) }
         return l
     }
-}
 
-// MARK: - Lịch chạy nhận diện làn đường (lai model + CV + quỹ đạo)
-
-/// Số lần mỗi giây cho từng khâu. Tính từ tỉ lệ số frame của mức đã chọn ở 30 fps, làm theo thời gian thực
-/// để không phụ thuộc camera 30 hay 60 fps. Các con số chi phí CHƯA đo trên máy thật: chỉnh ở `baseSchedule`.
-struct LaneSchedule: Equatable {
-    /// CV cổ điển (trộn với mặt nạ model gần nhất) + quỹ đạo. CPU, nhẹ.
-    var cvHz: Double
-    /// Suy luận model CoreML trên Neural Engine. Luôn <= cvHz vì chạy chung lượt với CV.
-    var modelHz: Double
-    /// Dựng lại đa giác làn để vẽ
-    var overlayHz: Double
-
-    static let off = LaneSchedule(cvHz: 0, modelHz: 0, overlayHz: 0)
-}
-
-final class LaneScheduler {
-    private let governor = PowerGovernor()
-
-    /// Ý tưởng lai:
-    ///  - Mức thấp: mẫu thưa nên MỌI mẫu đều chạy model (chính xác nhất, chi phí tuyệt đối vẫn nhỏ vì ít mẫu); giữa hai mẫu giữ nguyên hình học làn.
-    ///  - Mức cao: CV chạy dày để bám sát, model chỉ chạy ở một phần mẫu làm "mỏ neo" (mặt nạ model lọc nhiễu cho CV).
-    static func baseSchedule(for level: SamplingLevel) -> LaneSchedule {
-        switch level {
-        case .turnOff:  return .off
-        case .veryLow:  return LaneSchedule(cvHz: 2.5, modelHz: 2.5, overlayHz: 2.5)   //  ~8% frame
-        case .low:      return LaneSchedule(cvHz: 6.6, modelHz: 3.3, overlayHz: 6.6)   //  ~22%
-        case .medium:   return LaneSchedule(cvHz: 15,  modelHz: 5,   overlayHz: 15)    //  ~50%
-        case .high:     return LaneSchedule(cvHz: 22,  modelHz: 7.5, overlayHz: 22)    //  ~75%
-        case .veryHigh: return LaneSchedule(cvHz: 30,  modelHz: 10,  overlayHz: 30)    //  ~100%
-        }
-    }
-
-    /// - Parameter modelIntervalScale: >= 1, estimator đặt khi làn đã ổn định lâu (model chạy thưa hơn)
-    func schedule(level: SamplingLevel,
-                  now: TimeInterval,
-                  egoSpeedMps: Double,
-                  modelIntervalScale: Double) -> LaneSchedule {
-        guard level != .turnOff else { return .off }
-
-        let effective = governor.effective(level, now: now)
-        var s = LaneScheduler.baseSchedule(for: effective)
-
-        // Xe đứng yên: hình học làn gần như không đổi
-        if egoSpeedMps < 1.0 {
-            s.cvHz = max(1, s.cvHz * 0.34)
-            s.modelHz *= 0.34
-            s.overlayHz = max(1, s.overlayHz * 0.34)
-        }
-
-        s.modelHz /= max(1, modelIntervalScale)
-        if governor.isLowPower { s.modelHz *= 0.5 }
-        if governor.isCritical { s.modelHz = 0 }
-        s.modelHz = min(s.modelHz, s.cvHz)
-        return s
+    /// % frame được xử lý: giá trị Dart yêu cầu (kẹp trong vùng của mức), hoặc giữa vùng của mức đã hạ do nhiệt / pin.
+    func effectivePercent(level: SamplingLevel,
+                          requested: Double?,
+                          autoThrottle: Bool,
+                          now: TimeInterval) -> Double {
+        guard level != .turnOff else { return 0 }
+        let eff = autoThrottle ? effective(level, now: now) : level
+        return eff == level ? level.clampedPercent(requested) : eff.defaultPercent
     }
 }

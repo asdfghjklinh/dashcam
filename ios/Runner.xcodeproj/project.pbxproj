@@ -21,12 +21,13 @@
 		EB4E613930D14CFF00F02B17 /* LaneEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4E613330D14CFF00F02B17 /* LaneEstimator.swift */; };
 		EB4E613A30D14CFF00F02B17 /* VehicleThreatAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4E613630D14CFF00F02B17 /* VehicleThreatAnalyzer.swift */; };
 		EB4E613B30D14CFF00F02B17 /* SamplingLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB4E613530D14CFF00F02B17 /* SamplingLevel.swift */; };
-		EB6D334530CFFBAA00C2B339 /* LaneNet.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = EB6D334430CFFBAA00C2B339 /* LaneNet.mlpackage */; };
 		EB79020D30C4065200084651 /* ZDebugLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB79020C30C4065200084651 /* ZDebugLogger.swift */; };
 		EBBDCAA5304AC2B900CD7955 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */; };
 		EBBDCAA7304AC35B00CD7955 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */; };
 		EBC95E9830489B5900437BC1 /* MetalVideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */; };
 		EBC95E9A30489B5900437BC1 /* CameraNativeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */; };
+		EBD71B3430D250A50082AFBE /* LaneNetLandscape.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3230D250A50082AFBE /* LaneNetLandscape.mlpackage */; };
+		EBD71B3530D250A50082AFBE /* LaneNetPortrait.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3330D250A50082AFBE /* LaneNetPortrait.mlpackage */; };
 		EBE0EA4C304DCC9200A33E93 /* efficientdet_lite0.tflite in Resources */ = {isa = PBXBuildFile; fileRef = EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */; };
 		EBE0EA4E304DCE9000A33E93 /* TFLiteDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */; };
 		EBE0EA50304EAD0E00A33E93 /* TelemetryOverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */; };
@@ -83,12 +84,13 @@
 		EB4E613430D14CFF00F02B17 /* LaneModelDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneModelDetector.swift; sourceTree = "<group>"; };
 		EB4E613530D14CFF00F02B17 /* SamplingLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamplingLevel.swift; sourceTree = "<group>"; };
 		EB4E613630D14CFF00F02B17 /* VehicleThreatAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleThreatAnalyzer.swift; sourceTree = "<group>"; };
-		EB6D334430CFFBAA00C2B339 /* LaneNet.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LaneNet.mlpackage; sourceTree = "<group>"; };
 		EB79020C30C4065200084651 /* ZDebugLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZDebugLogger.swift; sourceTree = "<group>"; };
 		EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNativeManager.swift; sourceTree = "<group>"; };
 		EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoEncoder.swift; sourceTree = "<group>"; };
+		EBD71B3230D250A50082AFBE /* LaneNetLandscape.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LaneNetLandscape.mlpackage; sourceTree = "<group>"; };
+		EBD71B3330D250A50082AFBE /* LaneNetPortrait.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LaneNetPortrait.mlpackage; sourceTree = "<group>"; };
 		EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */ = {isa = PBXFileReference; lastKnownFileType = file; path = efficientdet_lite0.tflite; sourceTree = "<group>"; };
 		EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TFLiteDetector.swift; sourceTree = "<group>"; };
 		EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryOverlayRenderer.swift; sourceTree = "<group>"; };
@@ -205,12 +207,13 @@
 		EB4E613C30D14D0C00F02B17 /* Lane */ = {
 			isa = PBXGroup;
 			children = (
+				EB4E613530D14CFF00F02B17 /* SamplingLevel.swift */,
 				EB4E613230D14CFF00F02B17 /* FrameGeometry.swift */,
 				EB4E613330D14CFF00F02B17 /* LaneEstimator.swift */,
 				EB4E613430D14CFF00F02B17 /* LaneModelDetector.swift */,
-				EB4E613530D14CFF00F02B17 /* SamplingLevel.swift */,
 				EB4E613630D14CFF00F02B17 /* VehicleThreatAnalyzer.swift */,
-				EB6D334430CFFBAA00C2B339 /* LaneNet.mlpackage */,
+				EBD71B3230D250A50082AFBE /* LaneNetLandscape.mlpackage */,
+				EBD71B3330D250A50082AFBE /* LaneNetPortrait.mlpackage */,
 			);
 			path = Lane;
 			sourceTree = "<group>";
@@ -459,7 +462,8 @@
 				EB4E613A30D14CFF00F02B17 /* VehicleThreatAnalyzer.swift in Sources */,
 				EB4E613B30D14CFF00F02B17 /* SamplingLevel.swift in Sources */,
 				EBBDCAA5304AC2B900CD7955 /* SceneDelegate.swift in Sources */,
-				EB6D334530CFFBAA00C2B339 /* LaneNet.mlpackage in Sources */,
+				EBD71B3430D250A50082AFBE /* LaneNetLandscape.mlpackage in Sources */,
+				EBD71B3530D250A50082AFBE /* LaneNetPortrait.mlpackage in Sources */,
 				EBC95E9830489B5900437BC1 /* MetalVideoEncoder.swift in Sources */,
 				EBE0EA4E304DCE9000A33E93 /* TFLiteDetector.swift in Sources */,
 				EBE0EA50304EAD0E00A33E93 /* TelemetryOverlayRenderer.swift in Sources */,

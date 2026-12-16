@@ -92,11 +92,11 @@ enum RoadType {
 
 enum AiDetectCar {
   turnOff('turnOff', 'Tắt', 'Không nhận diện xe phía trước'),
-  veryLow('veryLow', 'Rất thấp (5–10%)', 'Tối ưu pin cho chuyến đi dài'),
-  low('low', 'Thấp (20–25%)', 'Tần suất nhận diện: Thấp'),
-  medium('medium', 'Trung bình (45–55%)', 'Cân bằng pin và độ chính xác'),
-  high('high', 'Cao (75%)', 'Tần suất nhận diện: Cao'),
-  veryHigh('veryHigh', 'Rất cao (95–100%)', 'Tối ưu độ chính xác');
+  veryLow('veryLow', 'Rất thấp (5–23%)', 'Tối ưu pin cho chuyến đi dài'),
+  low('low', 'Thấp (23–41%)', 'Tần suất nhận diện: Thấp'),
+  medium('medium', 'Trung bình (41–59%)', 'Cân bằng pin và độ chính xác'),
+  high('high', 'Cao (59–77%)', 'Tần suất nhận diện: Cao'),
+  veryHigh('veryHigh', 'Rất cao (77–95%)', 'Tối ưu độ chính xác');
 
   final String key;
   final String labelShort;
@@ -114,11 +114,11 @@ enum AiDetectCar {
 
 enum AiDetectLane {
   turnOff('turnOff', 'Tắt', 'Không nhận diện làn đường'),
-  veryLow('veryLow', 'Rất thấp (5–10%)', 'Tối ưu pin cho chuyến đi dài'),
-  low('low', 'Thấp (20–25%)', 'Tần suất nhận diện: Thấp'),
-  medium('medium', 'Trung bình (45–55%)', 'Cân bằng pin và độ chính xác'),
-  high('high', 'Cao (75%)', 'Tần suất nhận diện: Cao'),
-  veryHigh('veryHigh', 'Rất cao (95–100%)', 'Tối ưu độ chính xác');
+  veryLow('veryLow', 'Rất thấp (5–23%)', 'Tối ưu pin cho chuyến đi dài'),
+  low('low', 'Thấp (23–41%)', 'Tần suất nhận diện: Thấp'),
+  medium('medium', 'Trung bình (41–59%)', 'Cân bằng pin và độ chính xác'),
+  high('high', 'Cao (59–77%)', 'Tần suất nhận diện: Cao'),
+  veryHigh('veryHigh', 'Rất cao (77–95%)', 'Tối ưu độ chính xác');
 
   final String key;
   final String labelShort;

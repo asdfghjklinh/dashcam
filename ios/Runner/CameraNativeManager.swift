@@ -13,6 +13,11 @@ import QuartzCore
 //   aiDetectCar / aiDetectLane: "turnOff" | "veryLow" | "low" | "medium" | "high" | "veryHigh"  (tần suất lấy mẫu)
 //   boundingLabel: "turnOff" | "distance" | "stopTime" | "showBoth"
 //   soundDistanceAlert, showCarBounding, showLaneBounding: Bool
+// Tuỳ chọn (Dart điều phối tải / thử nghiệm; null hoặc thiếu = dùng mặc định):
+//   aiDetectCarPercent, aiDetectLanePercent: % frame xử lý, bị kẹp trong vùng của mức đã chọn
+//       (veryLow 5-23, low 23-41, medium 41-59, high 59-77, veryHigh 77-95; mặc định giữa vùng 14/32/50/68/86)
+//   laneCvSupportPercent: 0...100, ghi đè SamplingLevel.cvSupportPercent (0 = model thuần, 100 = CV + quỹ đạo thuần)
+//   nativeAutoThrottle: Bool (mặc định true). false khi Dart tự hạ tải theo nhiệt độ / pin
 
 enum BoundingLabelMode: String {
     case turnOff, distance, stopTime, showBoth
@@ -37,6 +42,10 @@ struct DashcamRuntimeSettings {
     var boundingLabel: BoundingLabelMode = .distance
     var aiDetectLane: SamplingLevel = .veryLow
     var showLaneBounding: Bool = true
+    var aiDetectCarPercent: Double? = nil
+    var aiDetectLanePercent: Double? = nil
+    var laneCvSupportPercent: Int? = nil
+    var nativeAutoThrottle: Bool = true
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -52,6 +61,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let videoEncoder = MetalVideoEncoder()
     private let overlayRenderer = TelemetryOverlayRenderer()
     private let powerGovernor = PowerGovernor()
+    private var carSampler = FractionSampler()
+    private var cameraElevationRad: Double = 0       // Góc ngẩng trục camera so với phương ngang (dương = ngẩng lên)
+    private var hasGravity = false
 
     private let detectionLock = NSLock()
     private var storedDetections: [DetectedObject] = []
@@ -151,6 +163,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         visionDetector.corridorGateHalfWidthMeters = needsLaneDetection ? 6.5 : 3.0
         // `.turnOff` reset trạng thái và giải phóng model CoreML; mức khác nạp trước model
         laneEstimator.frequency = needsLaneDetection ? settings.aiDetectLane : .turnOff
+        laneEstimator.requestedPercent = settings.aiDetectLanePercent
+        laneEstimator.cvSupportOverride = settings.laneCvSupportPercent
+        laneEstimator.autoThrottle = settings.nativeAutoThrottle
         if !needsLaneDetection { cachedLaneShape = nil }
         if !needsCarDetection { threatAnalyzer.reset() }
     }
@@ -172,6 +187,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let v = args["boundingLabel"] as? String { settings.boundingLabel = BoundingLabelMode(dartKey: v) }
         if let v = args["aiDetectLane"] as? String { settings.aiDetectLane = SamplingLevel(dartKey: v) }
         if let v = args["showLaneBounding"] as? Bool { settings.showLaneBounding = v }
+        if args.keys.contains("aiDetectCarPercent") { settings.aiDetectCarPercent = (args["aiDetectCarPercent"] as? NSNumber)?.doubleValue }
+        if args.keys.contains("aiDetectLanePercent") { settings.aiDetectLanePercent = (args["aiDetectLanePercent"] as? NSNumber)?.doubleValue }
+        if args.keys.contains("laneCvSupportPercent") { settings.laneCvSupportPercent = (args["laneCvSupportPercent"] as? NSNumber)?.intValue }
+        if let v = args["nativeAutoThrottle"] as? Bool { settings.nativeAutoThrottle = v }
 
         currentTelemetry.appName = settings.appName
         currentTelemetry.speedUnit = settings.speedUnit
@@ -232,11 +251,16 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
-    /// Nhận diện xe theo tỉ lệ số frame của mức aiDetectCar: veryLow ~8%, low 20%, medium 50%, high 75%, veryHigh 100%.
-    /// Detector tự xen 1 lượt full-frame / 3 lượt ROI. Máy nóng / Low Power thì tự hạ một mức.
+    /// Nhận diện xe đúng X% số frame, X trong vùng của mức aiDetectCar (mặc định giữa vùng: 14/32/50/68/86%),
+    /// hoặc giá trị Dart yêu cầu (kẹp trong vùng). Detector tự xen 1 lượt full-frame / 3 lượt ROI.
     private func shouldRunCarDetectionOnCurrentFrame(now: CFTimeInterval) -> Bool {
-        frameCounter &+= 1
-        return powerGovernor.effective(settings.aiDetectCar, now: now).samplesFrame(index: frameCounter)
+        let pct = powerGovernor.effectivePercent(
+            level: settings.aiDetectCar,
+            requested: settings.aiDetectCarPercent,
+            autoThrottle: settings.nativeAutoThrottle,
+            now: now
+        )
+        return carSampler.next(percent: pct)
     }
 
     // MARK: - Sensors / GPS
@@ -274,6 +298,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                     let r = m.rotationRate
                     let up = -(r.x * g.x + r.y * g.y + r.z * g.z) / gn
                     self.yawRateUp += (up - self.yawRateUp) * 0.3
+
+                    // Góc ngẩng của trục camera (trục sau = -z thiết bị): sin(elev) = gz. Dùng để suy ra đường chân trời.
+                    let elev = asin(max(-1.0, min(1.0, g.z / gn)))
+                    self.cameraElevationRad = self.hasGravity ? self.cameraElevationRad + (elev - self.cameraElevationRad) * 0.3 : elev
+                    self.hasGravity = true
                 }
             }
         }
@@ -504,7 +533,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 pixelBuffer: rawPixelBuffer,
                 orientation: overlayOrientation,
                 egoSpeedMps: egoSpeedMps,
-                curvature: currentCurvature(speedMps: egoSpeedMps)
+                curvature: currentCurvature(speedMps: egoSpeedMps),
+                cameraElevationRad: hasGravity ? cameraElevationRad : nil
             )
             corridor = laneEstimator.latestCorridor(for: overlayOrientation)
         }
