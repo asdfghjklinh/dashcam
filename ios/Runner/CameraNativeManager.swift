@@ -16,7 +16,8 @@ import QuartzCore
 // Tuỳ chọn (Dart điều phối tải / thử nghiệm; null hoặc thiếu = dùng mặc định):
 //   aiDetectCarPercent, aiDetectLanePercent: % frame xử lý, bị kẹp trong vùng của mức đã chọn
 //       (veryLow 5-23, low 23-41, medium 41-59, high 59-77, veryHigh 77-95; mặc định giữa vùng 14/32/50/68/86)
-//   laneCvSupportPercent: 0...100, ghi đè SamplingLevel.cvSupportPercent (0 = model thuần, 100 = CV + quỹ đạo thuần)
+//   laneRunPattern: chuỗi "cv:model" ghi đè mẫu xen kẽ của mức (SamplingLevel.laneRunPattern). 0:1 = chỉ model, 1:0 = chỉ CV,
+//       5:5 = 5 frame CV rồi 5 frame model, 1:9, 8:4 ... (tổng số frame làn vẫn theo aiDetectLane / aiDetectLanePercent)
 //   nativeAutoThrottle: Bool (mặc định true). false khi Dart tự hạ tải theo nhiệt độ / pin
 
 enum BoundingLabelMode: String {
@@ -44,7 +45,7 @@ struct DashcamRuntimeSettings {
     var showLaneBounding: Bool = true
     var aiDetectCarPercent: Double? = nil
     var aiDetectLanePercent: Double? = nil
-    var laneCvSupportPercent: Int? = nil
+    var laneRunPattern: String? = nil
     var nativeAutoThrottle: Bool = true
 }
 
@@ -164,7 +165,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         // `.turnOff` reset trạng thái và giải phóng model CoreML; mức khác nạp trước model
         laneEstimator.frequency = needsLaneDetection ? settings.aiDetectLane : .turnOff
         laneEstimator.requestedPercent = settings.aiDetectLanePercent
-        laneEstimator.cvSupportOverride = settings.laneCvSupportPercent
+        laneEstimator.patternOverride = LaneRunPattern(string: settings.laneRunPattern)
         laneEstimator.autoThrottle = settings.nativeAutoThrottle
         if !needsLaneDetection { cachedLaneShape = nil }
         if !needsCarDetection { threatAnalyzer.reset() }
@@ -189,7 +190,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let v = args["showLaneBounding"] as? Bool { settings.showLaneBounding = v }
         if args.keys.contains("aiDetectCarPercent") { settings.aiDetectCarPercent = (args["aiDetectCarPercent"] as? NSNumber)?.doubleValue }
         if args.keys.contains("aiDetectLanePercent") { settings.aiDetectLanePercent = (args["aiDetectLanePercent"] as? NSNumber)?.doubleValue }
-        if args.keys.contains("laneCvSupportPercent") { settings.laneCvSupportPercent = (args["laneCvSupportPercent"] as? NSNumber)?.intValue }
+        if args.keys.contains("laneRunPattern") { settings.laneRunPattern = args["laneRunPattern"] as? String }
         if let v = args["nativeAutoThrottle"] as? Bool { settings.nativeAutoThrottle = v }
 
         currentTelemetry.appName = settings.appName
@@ -423,6 +424,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
 
         lastLaneStatus = (trusted, confidence, now)
+        let calib = laneEstimator.calibrationStatus
         onLaneStatus?([
             "enabled": true,
             "trusted": trusted,
@@ -430,7 +432,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             "minConfidence": laneTrustMinConfidence,
             "source": corridor?.source.rawValue ?? "none",
             "frequency": settings.aiDetectLane.rawValue,
-            "modelActive": laneEstimator.isModelActive
+            "modelActive": laneEstimator.isModelActive,
+            "runPattern": (LaneRunPattern(string: settings.laneRunPattern) ?? settings.aiDetectLane.laneRunPattern).description,
+            "horizonCalibrated": calib.horizonReady,
+            "dashboardCalibrated": calib.dashboardReady,
+            "slopeMode": calib.slopeMode
         ])
     }
 
@@ -585,11 +591,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
 
         // 4. Thời gian dừng ước lượng (nhãn phía trên khung xe)
-        // TODO: Debug
-        // Vận tốc dưới 1.5 m/s (5.4 km/h) trả về nil
-        // currentTelemetry.stopTimeSeconds = egoSpeedMps >= 1.5 ? egoSpeedMps / brakingDecelMps2 : nil
-        currentTelemetry.stopTimeSeconds = egoSpeedMps >= 0 ? egoSpeedMps / brakingDecelMps2 : nil
-        // TODO: Debug
+        currentTelemetry.stopTimeSeconds = egoSpeedMps >= 1.5 ? egoSpeedMps / brakingDecelMps2 : nil
 
         let renderedPixelBuffer = overlayRenderer.renderOverlay(
             on: rawPixelBuffer,

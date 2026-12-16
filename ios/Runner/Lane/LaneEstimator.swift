@@ -107,19 +107,15 @@ struct LaneCorridor {
 
 // MARK: - Bộ ước lượng lai
 
-/// Nhận diện làn đường lai (Hybrid), ba nguồn bổ trợ nhau:
+/// Nhận diện làn đường lai (Hybrid): CV tìm nhanh vùng có làn, model hiệu chỉnh chính xác.
 ///
-/// 1. Model CoreML (LaneModelDetector, Neural Engine): mặt nạ vạch kẻ (+ mặt nạ mặt đường).
-/// 2. CV cổ điển (ridge + Hough có ràng buộc điểm triệt tiêu), có thể dùng mặt nạ model còn "tươi" để lọc nhiễu.
-/// 3. Quỹ đạo từ cảm biến (yaw rate / tốc độ): bù độ cong hành lang, phương án cuối khi không thấy vạch.
-///
-/// Mỗi mức lấy mẫu (SamplingLevel) cho phép xử lý X% số frame; trong số đó `cvSupportPercent`% là frame CV + quỹ đạo,
-/// phần còn lại là frame model (0 = model thuần, 100 = CV + quỹ đạo thuần).
-///
-/// Hình học tự thích nghi, không dựa hằng số cố định:
-///  - Đường chân trời: từ độ nghiêng điện thoại (con quay/gia tốc kế), tinh chỉnh chậm bằng giao điểm hai vạch.
-///  - Mép táp lô: từ mặt nạ "mặt đường" của model (hàng thấp nhất còn là đường).
-///  - Trạng thái làn lưu theo pixel ảnh đứng tại hàng tham chiếu cố định nên ROI đổi không làm hỏng trạng thái.
+///  - Frame CV (ridge + Hough): nếu có "mỏ neo" từ model còn tươi thì chỉ nhận đường gần vị trí model (không trôi sang
+///    làn bên cạnh, không kéo lên trời); chưa có neo thì chạy tự do với độ tin cậy thấp hơn.
+///  - Frame model: CV (trạng thái hiện có) đề xuất hình chữ nhật 16:9 chứa làn -> cắt -> đưa vào model -> vẽ làn từ mặt nạ.
+///    Ảnh ngang mặc định đưa cả khung. Kết quả model thành "mỏ neo" cho các frame CV kế tiếp.
+///  - Mẫu xen kẽ (cv:model) theo từng mức lấy mẫu (SamplingLevel.laneRunPattern) hoặc Dart ghi đè.
+///  - Quỹ đạo cảm biến (yaw rate / tốc độ): bù độ cong, phương án cuối khi không thấy vạch (chỉ khi mẫu có CV).
+///  - SceneCalibrator: học dần chân trời và mép táp lô của cảnh (lưu lại), học lại khi gắn lại máy; lên/xuống dốc thì đóng băng.
 final class LaneEstimator {
     private let roiTopBelowHorizon: CGFloat = 0.05
     private let nominalLaneWidthMeters: CGFloat = 3.5
@@ -127,6 +123,7 @@ final class LaneEstimator {
     private let lineWidthMeters: CGFloat = 0.15
     private let refYFraction: CGFloat = 0.88               // Hàng tham chiếu để lưu x của hai vạch
     private let maxPoints = 4000
+    private let maxDashProbes = 12
 
     private let queue = DispatchQueue(label: "com.dashcam.lane", qos: .utility)
     private let lock = NSLock()
@@ -137,22 +134,23 @@ final class LaneEstimator {
     private var version = 0
     private var _level: SamplingLevel = .medium
     private var _requestedPercent: Double?
-    private var _cvSupportOverride: Int?
+    private var _patternOverride: LaneRunPattern?
     private var _autoThrottle = true
     private var _overlayHz: Double = 6
     private var _freshWindow: CFTimeInterval = 1.5
     private var _stableBoost: Double = 0
-    private var _usableLandscape = true
-    private var _usablePortrait = true
+    private var _modelUsable = true
     private var _lastModelUse: CFTimeInterval = 0
+    private var _calibStatus = CalibrationStatus()
 
     // Chỉ dùng ở luồng camera (hàm process)
     private var laneSampler = FractionSampler()
-    private var mixSampler = FractionSampler()
+    private var cursor = PatternCursor()
     private let governor = PowerGovernor()
 
-    private let modelLandscape = LaneModelDetector(modelName: "LaneNetLandscape")
-    private let modelPortrait = LaneModelDetector(modelName: "LaneNetPortrait")
+    private let detector = LaneModelDetector(modelName: "LaneNetLandscape")
+    private let calibPortrait = SceneCalibrator(orientationClass: "portrait")
+    private let calibLandscape = SceneCalibrator(orientationClass: "landscape")
 
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
     private let rgb = CGColorSpaceCreateDeviceRGB()
@@ -163,21 +161,22 @@ final class LaneEstimator {
     private var yellow = [Bool](repeating: false, count: laneGridW * laneGridH)
     private var rowMean = [Int](repeating: 0, count: laneGridH)
     private var rowHit = [Bool](repeating: false, count: laneGridH)
-    private var rowHitCV = [Bool](repeating: false, count: laneGridH)
     private var ptX: [Float] = []
     private var ptY: [Float] = []
     private var ptW: [Float] = []
-    private var ptSrc: [UInt8] = []          // 0 = ridge CV, 1 = model
     private var acc: [Float] = []
     private var modelGrid = [UInt8](repeating: 0, count: laneGridW * laneGridH)
     private var rowCovered = [Bool](repeating: false, count: laneGridH)
+    private var fitRequireCovered = false
+    private var fitXMin: Float = 3
+    private var fitXMax: Float = Float(laneGridW - 4)
 
     // Trạng thái ước lượng (chỉ dùng trên `queue`)
-    private var modelOutput: LaneModelOutput?
     private var stableRuns = 0
-    private var horizonBiasFrac: CGFloat = 0                                   // Hiệu chỉnh chân trời học từ giao điểm hai vạch
-    private var dashTopFrac: CGFloat = LaneTuning.defaultDashboardTopFraction   // Mép táp lô (tỉ lệ chiều cao)
+    private var dashTopFrac: CGFloat = LaneTuning.defaultDashboardTopFraction
     private var roadFarY: CGFloat?
+    private var modelFrameCount = 0
+    private var probeCount = 0
 
     /// Hình học lưới CV <-> pixel ảnh đứng
     private struct GridGeom {
@@ -191,19 +190,21 @@ final class LaneEstimator {
 
     private struct FramePlan {
         var runModel: Bool
-        var useRidge: Bool
-        var useModelPoints: Bool
-        var useMaskWeight: Bool
         var useSensor: Bool
+    }
+
+    /// Vùng chấp nhận quanh mỏ neo (đơn vị lưới; độ dốc theo đơn vị pixel ảnh đứng)
+    private struct Gate {
+        var lxb: Float, lkn: Float
+        var rxb: Float, rkn: Float
+        var tolX: Float
+        var tolK: Float
     }
 
     private struct LineFit {
         var xb: CGFloat                  // x lưới tại hàng đáy lưới
         var k: CGFloat                   // độ dốc lưới
         var quality: CGFloat
-        var cvCoverage: CGFloat = 0
-        var modelCoverage: CGFloat = 0
-        var coveredRows: Int = 0
     }
 
     private struct Measurement {
@@ -221,14 +222,20 @@ final class LaneEstimator {
         var width: CGFloat
         var quality: CGFloat
         var widthScore: CGFloat
-        var agree: CGFloat
         var jitter: CGFloat
         var samples: Int
         var lastVisionTime: CFTimeInterval
         var bothLines: Bool
     }
 
+    /// Vị trí làn do model xác nhận gần nhất (pixel ảnh đứng tại hàng tham chiếu)
+    private struct Anchor {
+        var xL: CGFloat, kL: CGFloat, xR: CGFloat, kR: CGFloat
+        var time: CFTimeInterval
+    }
+
     private var state: Smoothed?
+    private var anchor: Anchor?
     private var pendingJumps = 0
     private var stateOrientation: AVCaptureVideoOrientation?
 
@@ -249,14 +256,15 @@ final class LaneEstimator {
             lock.lock()
             let old = _level
             _level = newValue
-            if old == .turnOff { _usableLandscape = true; _usablePortrait = true }
+            if old == .turnOff { _modelUsable = true }
             lock.unlock()
             guard old != newValue else { return }
             if newValue == .turnOff {
                 reset()
                 queue.async { [weak self] in
-                    self?.modelLandscape.unload()
-                    self?.modelPortrait.unload()
+                    self?.detector.unload()
+                    self?.calibPortrait.saveIfNeeded(now: CACurrentMediaTime(), force: true)
+                    self?.calibLandscape.saveIfNeeded(now: CACurrentMediaTime(), force: true)
                 }
             }
         }
@@ -268,10 +276,10 @@ final class LaneEstimator {
         set { lock.lock(); _requestedPercent = newValue; lock.unlock() }
     }
 
-    /// Ghi đè `SamplingLevel.cvSupportPercent` lúc chạy (0...100) để thử nghiệm; nil = dùng giá trị của mức.
-    var cvSupportOverride: Int? {
-        get { lock.lock(); defer { lock.unlock() }; return _cvSupportOverride }
-        set { lock.lock(); _cvSupportOverride = newValue; lock.unlock() }
+    /// Ghi đè `SamplingLevel.laneRunPattern` lúc chạy (vd "8:4"); nil = dùng mẫu của mức.
+    var patternOverride: LaneRunPattern? {
+        get { lock.lock(); defer { lock.unlock() }; return _patternOverride }
+        set { lock.lock(); _patternOverride = newValue; lock.unlock() }
     }
 
     /// true: tự hạ mức khi máy nóng / Low Power. false: Dart tự điều phối.
@@ -286,23 +294,37 @@ final class LaneEstimator {
         return _overlayHz
     }
 
-    /// true nếu mặt nạ model đã được dùng trong vài giây gần đây
+    /// true nếu model đã chạy trong vài giây gần đây
     var isModelActive: Bool {
         lock.lock(); defer { lock.unlock() }
         return CACurrentMediaTime() - _lastModelUse < 4.0
     }
 
+    /// Trạng thái học chân trời / táp lô / dốc
+    var calibrationStatus: CalibrationStatus {
+        lock.lock(); defer { lock.unlock() }
+        return _calibStatus
+    }
+
+    /// Xoá trạng thái tạm; GIỮ dữ liệu đã học.
     func reset() {
         lock.lock()
         latest = nil
         _stableBoost = 0
         lock.unlock()
         queue.async { [weak self] in
-            self?.state = nil
-            self?.pendingJumps = 0
-            self?.modelOutput = nil
-            self?.stableRuns = 0
-            self?.roadFarY = nil
+            guard let self = self else { return }
+            self.state = nil
+            self.anchor = nil
+            self.pendingJumps = 0
+            self.stableRuns = 0
+            self.roadFarY = nil
+            self.modelFrameCount = 0
+            self.probeCount = 0
+            self.calibPortrait.resetVolatile()
+            self.calibLandscape.resetVolatile()
+            self.calibPortrait.saveIfNeeded(now: CACurrentMediaTime(), force: true)
+            self.calibLandscape.saveIfNeeded(now: CACurrentMediaTime(), force: true)
         }
     }
 
@@ -316,15 +338,14 @@ final class LaneEstimator {
         cameraElevationRad: Double?
     ) {
         let now = CACurrentMediaTime()
-        let landscape = FrameGeometry.isLandscape(orientation)
 
         lock.lock()
         let level = _level
         let requested = _requestedPercent
-        let cvOverride = _cvSupportOverride
+        let patternOverride = _patternOverride
         let throttle = _autoThrottle
         let boost = _stableBoost
-        let usable = landscape ? _usableLandscape : _usablePortrait
+        let usable = _modelUsable
         lock.unlock()
 
         guard level != .turnOff else { return }
@@ -342,26 +363,17 @@ final class LaneEstimator {
         let overlayHz = _overlayHz
         lock.unlock()
 
-        // 2. Frame này là model hay CV + quỹ đạo
-        var cvSupport = Double(clampValue(cvOverride ?? level.cvSupportPercent, 0, 100))
-        if !usable { cvSupport = 100 }                                           // Chưa có file model: chỉ CV
-        if throttle && cvSupport < 100 && governor.isCritical(now: now) { cvSupport = 100 }   // Quá nóng: bỏ model
-
-        let pureModel = cvSupport <= 0
-        var effectiveCv = cvSupport
-        if LaneTuning.adaptiveStability && cvSupport > 0 && cvSupport < 100 && boost > 0 {
-            effectiveCv += (100 - effectiveCv) * boost                          // Làn ổn định: thêm frame CV (rẻ hơn)
+        // 2. Frame này là CV hay model (theo mẫu cv:model)
+        var pattern = patternOverride ?? level.laneRunPattern
+        if !usable || (throttle && pattern.model > 0 && governor.isCritical(now: now)) {
+            pattern = LaneRunPattern(cv: 1, model: 0)                          // Chưa có file model / quá nóng: chỉ CV
+        } else if LaneTuning.adaptiveStability && pattern.cv > 0 && pattern.model > 0 && boost > 0 {
+            let m = Int(ceil(Double(pattern.model) * (1 - boost)))             // Làn ổn định: bớt frame model
+            pattern = LaneRunPattern(cv: pattern.cv, model: max(1, m))
         }
-        let isCVFrame = cvSupport >= 100 ? true : (pureModel ? false : mixSampler.next(percent: effectiveCv))
+        let kind = cursor.next(cv: pattern.cv, model: pattern.model)
 
-        let fuse = LaneTuning.fuseModelIntoCV
-        let plan = FramePlan(
-            runModel: !isCVFrame,
-            useRidge: isCVFrame || (!pureModel && fuse),
-            useModelPoints: !isCVFrame || fuse,
-            useMaskWeight: fuse && (isCVFrame || !pureModel),
-            useSensor: !pureModel
-        )
+        let plan = FramePlan(runModel: kind == .model, useSensor: pattern.cv > 0)
         let hold = max(1.2, 3.0 / overlayHz)
 
         queue.async { [weak self] in
@@ -399,12 +411,13 @@ final class LaneEstimator {
     ) {
         if stateOrientation != orientation {
             state = nil
+            anchor = nil
             pendingJumps = 0
-            modelOutput = nil
             stableRuns = 0
-            horizonBiasFrac = 0
-            dashTopFrac = LaneTuning.defaultDashboardTopFraction
             roadFarY = nil
+            modelFrameCount = 0
+            probeCount = 0
+            dashTopFrac = LaneTuning.defaultDashboardTopFraction
             stateOrientation = orientation
         }
 
@@ -414,31 +427,41 @@ final class LaneEstimator {
         let landscape = FrameGeometry.isLandscape(orientation)
         let camH = CameraCalibration.cameraHeightMeters
         let f = CameraCalibration.focalLengthFactor * max(srcW, srcH)
+        let cal = landscape ? calibLandscape : calibPortrait
 
-        // 1. Đường chân trời: từ độ ngẩng camera (IMU), cộng hiệu chỉnh học từ giao điểm hai vạch
-        var imuHorizon = CameraCalibration.vanishingY(landscape: landscape) * srcH
-        if LaneTuning.useIMUHorizon, let e = elevation {
-            let elev = clampValue(e, -1.2, 1.2)
-            imuHorizon = srcH / 2 + f * CGFloat(tan(elev))
+        let elev = elevation.map { clampValue($0, -1.2, 1.2) }
+        cal.observeElevation(elev, now: now)
+
+        // 1. Đường chân trời: đã học (vp + pitch nhất thời) -> nếu chưa thì từ IMU / hằng số
+        var horizonY = CameraCalibration.vanishingY(landscape: landscape) * srcH
+        if LaneTuning.useIMUHorizon, let e = elev {
+            horizonY = srcH / 2 + f * CGFloat(tan(e))
         }
-        imuHorizon = clampValue(imuHorizon, 0.02 * srcH, 0.85 * srcH)
-        let horizonY = clampValue(imuHorizon + horizonBiasFrac * srcH, 0.02 * srcH, 0.85 * srcH)
+        if let hf = cal.horizonFraction(elevation: elev, f: Double(f), srcH: Double(srcH)) {
+            horizonY = CGFloat(hf) * srcH
+        }
+        horizonY = clampValue(horizonY, 0.02 * srcH, 0.85 * srcH)
+        if let d = cal.dashboardFraction() { dashTopFrac = clampValue(CGFloat(d), 0.45, 1.0) }
 
-        // 2. Model (frame model): chạy trên Neural Engine, trên chính queue này
-        let detector = landscape ? modelLandscape : modelPortrait
+        // 2. Frame model: CV đề xuất hình chữ nhật -> model
+        var modelOut: LaneModelOutput?
         if plan.runModel {
             if detector.prepare() {
-                let band = detector.band(srcW: srcW, srcH: srcH, horizonY: horizonY, landscape: landscape)
-                if let out = detector.infer(upright: upright, srcH: srcH, band: band,
+                modelFrameCount += 1
+                let mayMissBottom = !landscape || LaneTuning.cropRoiInLandscape
+                let probe = mayMissBottom && !cal.dashboardReady && detector.hasRoadMask
+                    && probeCount < maxDashProbes && modelFrameCount % 5 == 0
+                if probe { probeCount += 1 }
+                let rect = proposeRect(srcW: srcW, srcH: srcH, horizonY: horizonY,
+                                       aspect: detector.aspect, landscape: landscape, probe: probe)
+                if let out = detector.infer(upright: upright, srcH: srcH, rect: rect,
                                             orientation: orientation, now: now),
                    out.looksSane {
-                    modelOutput = out
-                    absorbRoadExtent(out, srcH: srcH)
+                    absorbRoadExtent(out, srcH: srcH, cal: cal)
+                    if !probe { modelOut = out }          // Frame dò táp lô không dùng để dựng làn
                 }
             } else {
-                lock.lock()
-                if landscape { _usableLandscape = false } else { _usablePortrait = false }
-                lock.unlock()
+                lock.lock(); _modelUsable = false; lock.unlock()
             }
         }
 
@@ -450,41 +473,66 @@ final class LaneEstimator {
         let sx = CGFloat(laneGridW) / srcW
         let sy = CGFloat(laneGridH) / roiH
         let geom = GridGeom(yTop: yTop, sx: sx, sy: sy, horizonY: horizonY, camH: camH)
-
-        // 4. Chiếu mặt nạ model gần nhất lên lưới CV nếu còn đủ "tươi"
-        //    Đường thẳng thì hình học vạch gần như không đổi theo thời gian; vào cua thì trôi nhanh -> hạn dùng ngắn.
-        let maxAge: CFTimeInterval = abs(curvature) < 1.0 / 400 ? 2.5 : 0.8
-        var modelHealthy = false
-        if (plan.useModelPoints || plan.useMaskWeight),
-           let mo = modelOutput, mo.orientation == orientation, now - mo.timestamp <= maxAge {
-            modelHealthy = projectModel(mo, yTop: yTop, sx: sx, sy: sy)
-        }
-        if modelHealthy {
-            lock.lock(); _lastModelUse = now; lock.unlock()
-        }
-
-        // 5. CV: crop ROI -> ảnh 256x128 (bỏ qua nếu frame này không dùng ridge)
-        var smallBufferToUse: CVPixelBuffer?
-        if plan.useRidge, let buf = smallBuffer {
-            let scaled = upright
-                .cropped(to: CGRect(x: 0, y: srcH - yBot, width: srcW, height: roiH))
-                .transformed(by: CGAffineTransform(translationX: 0, y: -(srcH - yBot)))
-                .transformed(by: CGAffineTransform(scaleX: sx, y: sy))
-            ciContext.render(scaled, to: buf,
-                             bounds: CGRect(x: 0, y: 0, width: laneGridW, height: laneGridH),
-                             colorSpace: rgb)
-            smallBufferToUse = buf
-        }
-
+        let refY = refYFraction * srcH
+        let yBottomGrid = yTop + (CGFloat(laneGridH) - 0.5) / sy
         let vxPx = CameraCalibration.vanishingX * srcW
         let vxG = Float(vxPx * sx)
         let vyG = Float((horizonY - yTop) * sy)
 
-        let m = measure(buffer: smallBufferToUse, geom: geom, vx: vxG, vy: vyG, plan: plan, maskHealthy: modelHealthy)
+        // 4. Nguồn điểm: frame model -> mặt nạ model; frame CV -> ridge (có cổng quanh mỏ neo nếu còn tươi)
+        var modelHealthy = false
+        var gate: Gate?
+        var anchoredCV = false
+        var smallBufferToUse: CVPixelBuffer?
+        fitRequireCovered = false
+        fitXMin = 3
+        fitXMax = Float(laneGridW - 4)
 
-        // 6. Đổi sang pixel ảnh đứng tại hàng tham chiếu (độc lập với ROI)
-        let refY = refYFraction * srcH
-        let yBottomGrid = yTop + (CGFloat(laneGridH) - 0.5) / sy
+        if plan.runModel {
+            if let mo = modelOut {
+                modelHealthy = projectModel(mo, yTop: yTop, sx: sx, sy: sy)
+                if modelHealthy {
+                    fitRequireCovered = true
+                    fitXMin = max(3, Float(mo.band.minX * sx) + 2)
+                    fitXMax = min(Float(laneGridW - 4), Float(mo.band.maxX * sx) - 2)
+                    lock.lock(); _lastModelUse = now; lock.unlock()
+                }
+            }
+        } else {
+            if let buf = smallBuffer {
+                let scaled = upright
+                    .cropped(to: CGRect(x: 0, y: srcH - yBot, width: srcW, height: roiH))
+                    .transformed(by: CGAffineTransform(translationX: 0, y: -(srcH - yBot)))
+                    .transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+                ciContext.render(scaled, to: buf,
+                                 bounds: CGRect(x: 0, y: 0, width: laneGridW, height: laneGridH),
+                                 colorSpace: rgb)
+                smallBufferToUse = buf
+            }
+            let maxAge: CFTimeInterval = abs(curvature) < 1.0 / 400 ? 4.0 : 1.2
+            if let a = anchor, now - a.time <= maxAge {
+                let age = Float(now - a.time)
+                let lxb = Float((a.xL + a.kL * (yBottomGrid - refY)) * sx)
+                let rxb = Float((a.xR + a.kR * (yBottomGrid - refY)) * sx)
+                if rxb - lxb > 8 {
+                    let tol = min(0.7, Float(LaneTuning.anchorToleranceLanes) + 0.1 * age)
+                    gate = Gate(lxb: lxb, lkn: Float(a.kL), rxb: rxb, rkn: Float(a.kR),
+                                tolX: tol * (rxb - lxb), tolK: 0.3)
+                    anchoredCV = true
+                }
+            }
+        }
+
+        let m: Measurement
+        if plan.runModel {
+            m = modelHealthy
+                ? measure(buffer: nil, geom: geom, vx: vxG, vy: vyG, modelFrame: true, gate: nil)
+                : Measurement()
+        } else {
+            m = measure(buffer: smallBufferToUse, geom: geom, vx: vxG, vy: vyG, modelFrame: false, gate: gate)
+        }
+
+        // 5. Đổi sang pixel ảnh đứng tại hàng tham chiếu (độc lập với ROI)
         func toPx(_ l: LineFit) -> (x: CGFloat, k: CGFloat) {
             let kPx = l.k * sy / sx
             let xb = l.xb / sx
@@ -498,14 +546,12 @@ final class LaneEstimator {
         var right = m.right.map(toPx)
         var leftQ = m.left?.quality ?? 0
         var rightQ = m.right?.quality ?? 0
-        var leftFit = m.left
-        var rightFit = m.right
 
         var widthScore: CGFloat = 1
         if let l = left, let r = right {
             let ratio = (r.x - l.x) / expectedW
             if ratio < 0.45 || ratio > 2.3 {
-                if leftQ >= rightQ { right = nil; rightFit = nil } else { left = nil; leftFit = nil }
+                if leftQ >= rightQ { right = nil } else { left = nil }
             } else if ratio < 0.65 {
                 widthScore = (ratio - 0.45) / 0.20
             } else if ratio > 1.5 {
@@ -514,8 +560,6 @@ final class LaneEstimator {
         }
         if right == nil { rightQ = 0 }
         if left == nil { leftQ = 0 }
-
-        let agree = (modelHealthy && plan.useRidge) ? agreement(left: leftFit, right: rightFit) : 1
 
         let width0 = state?.width ?? expectedW
         var measured: (xL: CGFloat, kL: CGFloat, xR: CGFloat, kR: CGFloat, base: CGFloat, both: Bool)?
@@ -529,6 +573,9 @@ final class LaneEstimator {
             measured = (xl, (xl - vxPx) / denomPx, r.x, r.k, 0.65 * rightQ, false)
         }
 
+        // Frame model tin hơn (a lớn); CV có neo tin hơn CV tự do
+        let blend: CGFloat = plan.runModel ? 0.7 : (anchoredCV ? 0.4 : 0.3)
+
         var accepted = false
         if let me = measured {
             if var s = state {
@@ -539,15 +586,14 @@ final class LaneEstimator {
                 } else {
                     let snap = jump > 0.5
                     pendingJumps = 0
-                    let a: CGFloat = snap ? 1.0 : 0.4
+                    let a: CGFloat = snap ? 1.0 : blend
                     s.xL += (me.xL - s.xL) * a
                     s.kL += (me.kL - s.kL) * a
                     s.xR += (me.xR - s.xR) * a
                     s.kR += (me.kR - s.kR) * a
                     if me.both { s.width += ((me.xR - me.xL) - s.width) * a }
-                    s.quality += (me.base - s.quality) * (snap ? 1.0 : 0.4)
+                    s.quality += (me.base - s.quality) * a
                     s.widthScore += (widthScore - s.widthScore) * 0.4
-                    s.agree += (agree - s.agree) * (snap ? 1.0 : 0.4)
                     s.jitter = snap ? 0.5 : (0.7 * s.jitter + 0.3 * min(jump, 1))
                     s.samples = snap ? 1 : s.samples + 1
                     s.lastVisionTime = now
@@ -559,18 +605,24 @@ final class LaneEstimator {
                 let w = me.both ? (me.xR - me.xL) : width0
                 state = Smoothed(
                     xL: me.xL, kL: me.kL, xR: me.xR, kR: me.kR,
-                    width: w, quality: me.base, widthScore: widthScore, agree: agree,
+                    width: w, quality: me.base, widthScore: widthScore,
                     jitter: 0, samples: 1, lastVisionTime: now, bothLines: me.both
                 )
                 accepted = true
             }
 
-            // Học hiệu chỉnh chân trời: hai vạch thẳng, xe chạy thẳng, đủ độ phân kỳ -> giao điểm = đường chân trời
-            if accepted, me.both, me.base > 0.6, egoSpeedMps > 3, abs(curvature) < 1.0 / 500, me.kR - me.kL > 0.3 {
+            // Mỏ neo: kết quả model đã làm mịn, nhìn thấy cả hai vạch, đủ chất lượng
+            if accepted, plan.runModel, let s = state, s.bothLines, s.quality >= 0.4 {
+                anchor = Anchor(xL: s.xL, kL: s.kL, xR: s.xR, kR: s.kR, time: now)
+            }
+
+            // Học điểm triệt tiêu: hai vạch thẳng, xe chạy thẳng, đủ độ phân kỳ
+            if accepted, me.both, me.base > 0.55, egoSpeedMps > 5, abs(curvature) < 1.0 / 600, me.kR - me.kL > 0.3 {
                 let yVP = refY - (me.xR - me.xL) / (me.kR - me.kL)
                 if yVP > 0.05 * srcH && yVP < 0.85 * srcH {
-                    let target = (yVP - imuHorizon) / srcH
-                    horizonBiasFrac = clampValue(horizonBiasFrac + (target - horizonBiasFrac) * 0.03, -0.2, 0.2)
+                    let wgt = plan.runModel ? 1.0 : (anchoredCV ? 0.6 : 0.25)
+                    cal.addVanishing(Double(yVP / srcH), weight: wgt, elevation: elev,
+                                     f: Double(f), srcH: Double(srcH), now: now)
                 }
             }
         }
@@ -578,6 +630,11 @@ final class LaneEstimator {
         if let s = state, !accepted, now - s.lastVisionTime > holdSeconds {
             state = nil
         }
+
+        cal.saveIfNeeded(now: now)
+        lock.lock()
+        _calibStatus = cal.status
+        lock.unlock()
 
         // Số hạng bù độ cong từ cảm biến: shift(y) = C * (1/dy - 1/dyBottom), C = -f² κ h / 2 (κ>0: cua trái)
         let curveC: CGFloat = (plan.useSensor && egoSpeedMps >= 3.0) ? -(f * f * CGFloat(curvature) * camH / 2) : 0
@@ -590,13 +647,17 @@ final class LaneEstimator {
         if let s = state {
             xL = s.xL; kL = s.kL; xR = s.xR; kR = s.kR
 
-            let hybridOK = modelHealthy && plan.useRidge && s.bothLines && s.agree >= 0.9
-            if hybridOK {
-                source = .hybrid
-            } else if !plan.useRidge && s.bothLines {
-                source = .model
+            var anchorFactor: CGFloat = 1
+            if plan.runModel {
+                source = s.bothLines ? .model : .visionOneLine
+                anchorFactor = s.bothLines ? 1.0 : 0.65
+            } else if anchoredCV, let a = anchor {
+                let ageFrac = CGFloat(min(1, (now - a.time) / 4.0))
+                source = s.bothLines ? .hybrid : .visionOneLine
+                anchorFactor = max(0.6, 0.95 - 0.35 * ageFrac)
             } else {
                 source = s.bothLines ? .vision : .visionOneLine
+                anchorFactor = s.bothLines ? 0.7 : 0.5
             }
 
             let age = now - s.lastVisionTime
@@ -604,10 +665,10 @@ final class LaneEstimator {
             let egoInside: CGFloat = (vxPx >= s.xL && vxPx <= s.xR) ? 1.0 : 0.5
             var contrast: CGFloat = 1
             var light: CGFloat = 1
-            if plan.useRidge {
+            if !plan.runModel {                          // Tương phản / ánh sáng chỉ ảnh hưởng frame CV
                 contrast = m.contrastStd < 8 ? 0.5 : (m.contrastStd < 14 ? 0.8 : 1.0)
                 light = m.meanLuma < 30 ? 0.7 : 1.0
-                if hybridOK {                      // Model thấy đồng thuận: ít phụ thuộc tương phản / ánh sáng của CV
+                if anchoredCV {
                     contrast = max(contrast, 0.85)
                     light = max(light, 0.85)
                 }
@@ -617,7 +678,7 @@ final class LaneEstimator {
             let ramp = min(1, CGFloat(s.samples) / 3)
 
             let core = s.quality * (0.4 + 0.3 * s.widthScore + 0.2 * stability + 0.1 * egoInside)
-            let score = core * contrast * light * turn * decay * ramp * s.agree
+            let score = core * anchorFactor * contrast * light * turn * decay * ramp
             confidence = max(1, min(100, Int((score * 100).rounded())))
 
             let steady = (source == .hybrid || source == .model) && confidence >= 75 && s.jitter < 0.05
@@ -630,7 +691,6 @@ final class LaneEstimator {
             kL = (xL - vxPx) / denomPx
             kR = (xR - vxPx) / denomPx
             source = .trajectory
-            // Chỉ ở mức "rất thấp" (<= 20) để ngưỡng tin cậy cao không tin phép đoán này
             if egoSpeedMps >= 13.9 && absKappa < 1.0 / 800 {
                 confidence = 20
             } else if egoSpeedMps >= 8 {
@@ -684,14 +744,67 @@ final class LaneEstimator {
         lock.unlock()
     }
 
+    // MARK: Hình chữ nhật đưa vào model
+
+    /// Hình chữ nhật cùng tỉ lệ model (16:9), toạ độ ảnh đứng.
+    ///  - `probe`: sát đáy khung để model thấy mép táp lô (chỉ khi chưa học xong táp lô).
+    ///  - Ảnh ngang (mặc định): cả khung hình.
+    ///  - Ảnh đứng (hoặc cropRoiInLandscape): từ trạng thái CV (nếu có) lấy tâm + bề rộng làn rồi cộng lề; chưa có thì
+    ///    dải rộng hết chiều ngang, đỉnh hơi trên chân trời. Với cấu hình mặc định, chiều rộng thường vẫn gần cả khung.
+    private func proposeRect(srcW: CGFloat, srcH: CGFloat, horizonY: CGFloat,
+                             aspect: CGFloat, landscape: Bool, probe: Bool) -> CGRect {
+        func fullWidthRect() -> (CGFloat, CGFloat) {
+            var bw = srcW
+            var bh = srcW / aspect
+            if bh > srcH { bh = srcH; bw = srcH * aspect }
+            return (bw, bh)
+        }
+
+        let (fw, fh) = fullWidthRect()
+        if probe {
+            return CGRect(x: (srcW - fw) / 2, y: srcH - fh, width: fw, height: fh)
+        }
+        if landscape && !LaneTuning.cropRoiInLandscape {
+            let y0 = clampValue(horizonY - 0.25 * fh, 0, srcH - fh)
+            return CGRect(x: (srcW - fw) / 2, y: y0, width: fw, height: fh)
+        }
+
+        let topAbove: CGFloat = 0.12
+        guard let s = state else {
+            let y0 = clampValue(horizonY - topAbove * fh, 0, srcH - fh)
+            return CGRect(x: (srcW - fw) / 2, y: y0, width: fw, height: fh)
+        }
+
+        let refY = refYFraction * srcH
+        let den = max(10, refY - horizonY)
+        var bw = fw
+        var bh = fh
+        var y0 = clampValue(horizonY - topAbove * bh, 0, srcH - bh)
+        for _ in 0..<3 {
+            let yMid = y0 + 0.7 * bh
+            let laneW = s.width * max(0, yMid - horizonY) / den
+            bw = clampValue(laneW * (1 + 2 * LaneTuning.roiMarginLanes), 0.5 * fw, fw)
+            bh = bw / aspect
+            y0 = clampValue(horizonY - topAbove * bh, 0, srcH - bh)
+        }
+        let yMid = y0 + 0.7 * bh
+        let t = clampValue((yMid - refY) , -srcH, srcH)
+        let cx = (s.xL + s.kL * t + s.xR + s.kR * t) / 2
+        let x0 = clampValue(cx - bw / 2, 0, srcW - bw)
+        return CGRect(x: x0, y: y0, width: bw, height: bh)
+    }
+
     // MARK: Táp lô & đoạn đường nhìn thấy
 
-    private func absorbRoadExtent(_ out: LaneModelOutput, srcH: CGFloat) {
+    private func absorbRoadExtent(_ out: LaneModelOutput, srcH: CGFloat, cal: SceneCalibrator) {
         guard let r = out.road else { return }
         if !r.reachesBandBottom {
-            dashTopFrac += (r.nearY / srcH - dashTopFrac) * 0.15
+            let v = r.nearY / srcH
+            cal.addDashboard(Double(v))
+            dashTopFrac += (v - dashTopFrac) * 0.15
         } else if out.band.maxY >= srcH - 2 {
-            dashTopFrac += (0.995 - dashTopFrac) * 0.15        // Mặt đường chạm đáy khung: không có táp lô trong ảnh
+            cal.addDashboard(0.995)                              // Mặt đường chạm đáy khung: không có táp lô trong ảnh
+            dashTopFrac += (0.995 - dashTopFrac) * 0.15
         }
         dashTopFrac = clampValue(dashTopFrac, 0.45, 1.0)
         if let old = roadFarY {
@@ -701,10 +814,10 @@ final class LaneEstimator {
         }
     }
 
-    // MARK: Trộn model
+    // MARK: Chiếu mặt nạ model
 
     /// Chiếu mặt nạ model (toạ độ model) lên lưới CV 256x128. Trả về true nếu model "khoẻ"
-    /// (thấy vạch ở ít nhất ~12% số hàng nó phủ). Nếu không khoẻ, CV chạy với trọng số gốc.
+    /// (thấy vạch ở ít nhất ~12% số hàng nó phủ).
     private func projectModel(_ mo: LaneModelOutput, yTop: CGFloat, sx: CGFloat, sy: CGFloat) -> Bool {
         let gw = laneGridW, gh = laneGridH
         let mw = mo.width, mh = mo.height
@@ -726,6 +839,8 @@ final class LaneEstimator {
                 let ys = Int((yTop + CGFloat(gy) / sy - mo.band.minY) * ky)
                 guard ys >= 0 && ys < mh else {
                     rowCovered[gy] = false
+                    let base = gy * gw
+                    for gx in 0..<gw { modelGrid[base + gx] = 0 }
                     continue
                 }
                 rowCovered[gy] = true
@@ -758,39 +873,25 @@ final class LaneEstimator {
         return covered >= 12 && Double(evidence) >= 0.12 * Double(covered)
     }
 
-    /// Hệ số đồng thuận CV - model cho các vạch đã chọn (0.5...1.0)
-    private func agreement(left: LineFit?, right: LineFit?) -> CGFloat {
-        func factor(_ f: LineFit) -> CGFloat {
-            if f.coveredRows < 10 { return 1 }                                  // Model phủ quá ít để phán xét
-            if f.cvCoverage >= 0.25 && f.modelCoverage >= 0.25 { return 1.0 }   // Hai nguồn cùng thấy
-            if f.modelCoverage >= 0.25 { return 0.9 }                           // Chỉ model thấy (vạch mờ)
-            if f.cvCoverage >= 0.25 { return 0.6 }                              // Chỉ CV thấy: nghi mép lề / vết nứt
-            return 0.5
-        }
-        let vals = [left, right].compactMap { $0 }.map(factor)
-        guard !vals.isEmpty else { return 1 }
-        return vals.reduce(0, +) / CGFloat(vals.count)
-    }
-
     // MARK: Phân tích ảnh nhỏ
 
     private func measure(buffer: CVPixelBuffer?,
                          geom: GridGeom,
                          vx: Float,
                          vy: Float,
-                         plan: FramePlan,
-                         maskHealthy: Bool) -> Measurement {
+                         modelFrame: Bool,
+                         gate: Gate?) -> Measurement {
         var result = Measurement()
         let gw = laneGridW, gh = laneGridH
 
         ptX.removeAll(keepingCapacity: true)
         ptY.removeAll(keepingCapacity: true)
         ptW.removeAll(keepingCapacity: true)
-        ptSrc.removeAll(keepingCapacity: true)
 
-        // 1. Độ sáng, cờ vàng, thống kê (chỉ khi dùng ridge)
+        // 1. Độ sáng, cờ vàng, thống kê (chỉ frame CV)
         var ridgeThreshold = 16
-        if plan.useRidge, let buffer = buffer {
+        if !modelFrame {
+            guard let buffer = buffer else { return result }
             CVPixelBufferLockBaseAddress(buffer, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
             guard let base = CVPixelBufferGetBaseAddress(buffer) else { return result }
@@ -823,18 +924,15 @@ final class LaneEstimator {
         }
 
         // 2. Điểm ứng viên
-        let useMask = maskHealthy
         scan: for y in 0..<gh {
-            let covered = useMask && rowCovered[y]
             let rowBase = y * gw
 
             // Bề rộng vạch kỳ vọng (pixel lưới) theo khoảng cách tới chân trời -> nửa bề rộng bộ lọc.
-            // (Ảnh đứng bị nén ngang mạnh nên vạch gần có thể rộng hơn nhiều so với giả định cũ.)
             let dyImg = max(8, geom.yTop + (CGFloat(y) + 0.5) / geom.sy - geom.horizonY)
             let widthGrid = lineWidthMeters * dyImg / geom.camH * geom.sx
             let hw = max(1, min(6, Int(widthGrid * 0.6 + 0.5)))
 
-            if plan.useRidge {
+            if !modelFrame {
                 let brightLimit = rowMean[y] + 18
                 for x in hw..<(gw - hw) {
                     let i = rowBase + x
@@ -842,18 +940,13 @@ final class LaneEstimator {
                     let resp = 2 * c - Int(luma[i - hw]) - Int(luma[i + hw])
                     let isYellow = yellow[i]
                     if resp >= (isYellow ? ridgeThreshold / 2 : ridgeThreshold) && (c > brightLimit || isYellow) {
-                        var w = Float(min(resp, 80)) / 80
-                        if covered && plan.useMaskWeight { w *= 0.2 + 0.8 * Float(modelGrid[i]) / 255 }
                         ptX.append(Float(x))
                         ptY.append(Float(y))
-                        ptW.append(w)
-                        ptSrc.append(0)
+                        ptW.append(Float(min(resp, 80)) / 80)
                         if ptX.count >= maxPoints { break scan }
                     }
                 }
-            }
-
-            if covered && plan.useModelPoints {
+            } else if rowCovered[y] {
                 let maxRun = 8 + 3 * hw                       // Bỏ qua mảng rộng bất thường (vạch qua đường, vệt bóng)
                 var x = 0
                 while x < gw {
@@ -869,7 +962,6 @@ final class LaneEstimator {
                             ptX.append(Float(x + e - 1) / 2)
                             ptY.append(Float(y))
                             ptW.append(0.9 * Float(s) / Float(runW) / 255)
-                            ptSrc.append(1)
                             if ptX.count >= maxPoints { break scan }
                         }
                         x = e
@@ -881,8 +973,8 @@ final class LaneEstimator {
         }
         guard ptX.count >= 30 else { return result }
 
-        // 3. Hough 2 tham số: x = xb + k * (y - yb). Quét độ dốc theo đơn vị PIXEL ẢNH ĐỨNG (±2, vạch làn thật ~1.25)
-        //    rồi đổi sang độ dốc lưới bằng slopeScale, nên đúng cả khi ảnh đứng (lưới nén ngang 1.8x so với dọc).
+        // 3. Hough 2 tham số: x = xb + k * (y - yb). Quét độ dốc theo đơn vị PIXEL ẢNH ĐỨNG (±2)
+        //    rồi đổi sang độ dốc lưới bằng slopeScale, nên đúng cả khi ảnh đứng.
         let slopeScale = Float(geom.slopeScale)
         let nK = 101
         let knMin: Float = -2.0
@@ -910,7 +1002,7 @@ final class LaneEstimator {
             }
         }
 
-        // 4. Tìm đỉnh mỗi bên, ràng buộc gần hướng hội tụ về điểm triệt tiêu
+        // 4. Tìm đỉnh mỗi bên. Có cổng (mỏ neo model): chỉ nhận đường gần vị trí model. Không: ràng buộc hướng hội tụ về điểm triệt tiêu.
         let denom = yb - vy
         let minVotes: Float = 10
         var bestL: (v: Float, xb: Float, k: Float)?
@@ -926,9 +1018,20 @@ final class LaneEstimator {
                 let v = raw + 0.5 * (acc[rowBase + xi - 1] + acc[rowBase + xi + 1])
                 if v < minVotes { continue }
                 let xb = Float(xi) * xStep - xOff
+                let kg = kn * slopeScale
+
+                if let g = gate {
+                    if abs(xb - g.lxb) <= g.tolX && abs(kn - g.lkn) <= g.tolK {
+                        if bestL == nil || v > bestL!.v { bestL = (v, xb, kg) }
+                    }
+                    if abs(xb - g.rxb) <= g.tolX && abs(kn - g.rkn) <= g.tolK {
+                        if bestR == nil || v > bestR!.v { bestR = (v, xb, kg) }
+                    }
+                    continue
+                }
+
                 let kExpN = ((xb - vx) / denom) / slopeScale
                 if abs(kn - kExpN) > 0.30 + 0.35 * abs(kExpN) { continue }
-                let kg = kn * slopeScale
                 if xb < vx - centerMargin {
                     if bestL == nil || v > bestL!.v { bestL = (v, xb, kg) }
                 } else if xb > vx + centerMargin {
@@ -937,62 +1040,36 @@ final class LaneEstimator {
             }
         }
 
-        let checkAgreement = useMask && plan.useRidge
-        if let b = bestL { result.left = makeFit(xb: b.xb, k: b.k, yb: yb, checkAgreement: checkAgreement) }
-        if let b = bestR { result.right = makeFit(xb: b.xb, k: b.k, yb: yb, checkAgreement: checkAgreement) }
+        if let b = bestL { result.left = makeFit(xb: b.xb, k: b.k, yb: yb) }
+        if let b = bestR { result.right = makeFit(xb: b.xb, k: b.k, yb: yb) }
         return result
     }
 
-    /// Chất lượng đường thẳng: tỉ lệ hàng có điểm ứng viên sát đường TRONG PHẦN CÒN NẰM TRONG KHUNG HÌNH
-    /// (ảnh đứng: vạch ra khỏi khung ở nửa dưới, không thể tính các hàng đó là "thiếu vạch"),
-    /// phạt nhẹ nếu đoạn nhìn thấy quá ngắn. Và độ phủ riêng của CV / model trong vùng model phủ.
-    private func makeFit(xb: Float, k: Float, yb: Float, checkAgreement: Bool) -> LineFit {
-        for i in rowHit.indices { rowHit[i] = false; rowHitCV[i] = false }
+    /// Chất lượng đường thẳng: tỉ lệ hàng có điểm ứng viên sát đường trong phần NHÌN THẤY được
+    /// (còn trong khung hình; frame model: chỉ các hàng và cột nằm trong hình chữ nhật đưa vào model),
+    /// phạt nhẹ nếu đoạn nhìn thấy quá ngắn.
+    private func makeFit(xb: Float, k: Float, yb: Float) -> LineFit {
+        for i in rowHit.indices { rowHit[i] = false }
         for p in 0..<ptX.count {
             let expected = xb + k * (ptY[p] - yb)
             if abs(ptX[p] - expected) <= 3.0 {
-                let r = Int(ptY[p])
-                rowHit[r] = true
-                if ptSrc[p] == 0 { rowHitCV[r] = true }
+                rowHit[Int(ptY[p])] = true
             }
         }
 
-        let gw = laneGridW
         var hits = 0
         var visible = 0
         for y in 0..<laneGridH {
+            if fitRequireCovered && !rowCovered[y] { continue }
             let ex = xb + k * (Float(y) - yb)
-            if ex >= 3 && ex <= Float(gw - 4) {
+            if ex >= fitXMin && ex <= fitXMax {
                 visible += 1
                 if rowHit[y] { hits += 1 }
             }
         }
         let coverage = CGFloat(hits) / CGFloat(max(visible, 20))
         let lengthFactor = min(1, CGFloat(visible) / 40)
-        var fit = LineFit(xb: CGFloat(xb), k: CGFloat(k),
-                          quality: min(1, coverage / 0.55) * (0.5 + 0.5 * lengthFactor))
-
-        if checkAgreement {
-            var covered = 0, cvRows = 0, modelRows = 0
-            for y in 0..<laneGridH where rowCovered[y] {
-                covered += 1
-                if rowHitCV[y] { cvRows += 1 }
-                let ex = Int((xb + k * (Float(y) - yb)).rounded())
-                var found = false
-                var x = max(0, ex - 3)
-                let xEnd = min(gw - 1, ex + 3)
-                while x <= xEnd {
-                    if modelGrid[y * gw + x] >= modelThreshold { found = true; break }
-                    x += 1
-                }
-                if found { modelRows += 1 }
-            }
-            fit.coveredRows = covered
-            if covered > 0 {
-                fit.cvCoverage = CGFloat(cvRows) / CGFloat(covered)
-                fit.modelCoverage = CGFloat(modelRows) / CGFloat(covered)
-            }
-        }
-        return fit
+        return LineFit(xb: CGFloat(xb), k: CGFloat(k),
+                       quality: min(1, coverage / 0.55) * (0.5 + 0.5 * lengthFactor))
     }
 }

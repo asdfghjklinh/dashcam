@@ -32,10 +32,9 @@ struct LaneModelOutput {
     var looksSane: Bool { positiveRatio > 0.0005 && positiveRatio < 0.20 }
 }
 
-/// Bọc model CoreML phân vùng (xem tools/convert_lane_model.py). Có hai file vì ảnh đứng và ảnh ngang khác tỉ lệ:
-///   LaneNetLandscape.mlpackage  (vào 640x360)  và  LaneNetPortrait.mlpackage (vào 360x640)
-/// Mạng tích chập hoàn toàn nên cả hai dùng chung trọng số, chỉ khác kích thước đầu vào. Cả khung hình được đưa vào
-/// model (không cắt), nên nhìn thấy cả mặt đường gần xe lẫn táp lô.
+/// Bọc model CoreML phân vùng (xem tools/convert_lane_model.py): MỘT model hướng ngang LaneNetLandscape.mlpackage
+/// (vào 640x360, tỉ lệ 16:9). Hình chữ nhật đưa vào model do bộ ước lượng chọn (ảnh ngang: cả khung; ảnh đứng: vùng
+/// CV đề xuất), luôn cùng tỉ lệ 16:9, được co về kích thước đầu vào.
 ///
 /// Đầu ra: `lane_mask` (bắt buộc) và `road_mask` (tuỳ chọn, dùng để tìm mép táp lô và giới hạn xa).
 /// Chạy trên CPU + Neural Engine (không dùng GPU). Mọi hàm gọi từ một queue duy nhất (queue của LaneEstimator).
@@ -55,10 +54,6 @@ final class LaneModelDetector {
 
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
     private let rgb = CGColorSpaceCreateDeviceRGB()
-
-    /// Chỉ dùng khi vùng đưa vào model nhỏ hơn khung hình (khác tỉ lệ): vị trí chân trời trong vùng cắt
-    private let horizonInBandLandscape: CGFloat = 0.38
-    private let horizonInBandPortrait: CGFloat = 0.18
 
     private(set) var isAvailable = false
 
@@ -88,27 +83,23 @@ final class LaneModelDetector {
 
     // MARK: Hình học vùng đưa vào model
 
-    /// Vùng lớn nhất cùng tỉ lệ với đầu vào model. Khung hình cùng tỉ lệ (ngang 16:9 / đứng 9:16) thì là cả khung.
-    func band(srcW: CGFloat, srcH: CGFloat, horizonY: CGFloat, landscape: Bool) -> CGRect {
+    /// Tỉ lệ rộng/cao của đầu vào model (16:9 nếu chưa nạp được)
+    var aspect: CGFloat {
         loadIfNeeded()
-        let aspect = CGFloat(inW) / CGFloat(inH)
-        var bw = srcW
-        var bh = srcW / aspect
-        if bh > srcH {
-            bh = srcH
-            bw = srcH * aspect
-        }
-        let x0 = (srcW - bw) / 2
-        let horizonInBand = landscape ? horizonInBandLandscape : horizonInBandPortrait
-        let y0 = min(max(0, horizonY - horizonInBand * bh), srcH - bh)
-        return CGRect(x: x0, y: y0, width: bw, height: bh)
+        return CGFloat(inW) / CGFloat(max(1, inH))
+    }
+
+    /// Model có đầu ra mặt đường (để học mép táp lô)
+    var hasRoadMask: Bool {
+        loadIfNeeded()
+        return roadOutputName != nil
     }
 
     // MARK: Suy luận
 
     func infer(upright: CIImage,
                srcH: CGFloat,
-               band: CGRect,
+               rect band: CGRect,
                orientation: AVCaptureVideoOrientation,
                now: CFTimeInterval) -> LaneModelOutput? {
         loadIfNeeded()
@@ -270,8 +261,12 @@ final class LaneModelDetector {
             default:       return 0
             }
         }
-//        guard arr.dataType == .float32 || arr.dataType == .float16 || arr.dataType == .double else { return nil }
-
+        zLog("====> Before : ")
+        guard arr.dataType == .float32 || arr.dataType == .float16 || arr.dataType == .double else {
+            print ("====> LỖI RỒI: readMultiArray: ")
+            zLog("====> LỖI RỒI: readMultiArray: ")
+            return nil }
+        zLog("====> After : ")
         for y in 0..<h {
             for x in 0..<w {
                 let v = UInt8(max(0, min(255, fetch(y, x) * 255)))

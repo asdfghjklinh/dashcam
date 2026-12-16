@@ -1,24 +1,31 @@
 // File: ios/Runner/Lane/SamplingLevel.swift
 import Foundation
 
-/// Tham số thử nghiệm nhận diện làn (có thể đổi lúc chạy qua khoá Dart tuỳ chọn, xem CameraNativeManager.applySettings)
+/// Tham số thử nghiệm nhận diện làn (đổi lúc chạy / biên dịch tuỳ ý)
 enum LaneTuning {
-    /// Trên frame CV: dùng mặt nạ model gần nhất để lọc ridge + thêm điểm bỏ phiếu (lai).
-    /// Trên frame model: có chạy thêm ridge CV để trộn hay không (chỉ khi cvSupportPercent > 0).
-    /// false = hai phương pháp chạy tách rời hoàn toàn (tiện so sánh A/B thuần).
-    static var fuseModelIntoCV = true
-
-    /// Làn ổn định lâu thì tự đẩy thêm frame sang CV (rẻ hơn). Không áp dụng khi cvSupportPercent == 0 (model thuần).
+    /// Làn ổn định lâu thì tự giảm số frame model trong mẫu (cv:model) để rẻ hơn. Chỉ áp dụng khi cả cv > 0 và model > 0.
     static var adaptiveStability = true
 
-    /// Chân trời từ độ nghiêng điện thoại (gia tốc kế/con quay) thay vì hằng số hiệu chuẩn; vẫn được tinh chỉnh bằng giao điểm hai vạch.
+    /// Chân trời từ độ nghiêng điện thoại (gia tốc kế/con quay) khi chưa học xong chân trời của cảnh.
     static var useIMUHorizon = true
 
     /// Cắt đa giác vẽ làn theo đoạn đường mà model thấy được (mặt nạ "mặt đường")
     static var clipOverlayToRoadExtent = true
 
-    /// Mép táp lô mặc định (tỉ lệ chiều cao ảnh) khi model không cho biết
+    /// Mép táp lô mặc định (tỉ lệ chiều cao ảnh) khi chưa học được
     static let defaultDashboardTopFraction: CGFloat = 0.90
+
+    /// Ảnh ngang: false = đưa cả khung hình vào model (mặc định); true = cũng cắt vùng do CV đề xuất như ảnh đứng.
+    static var cropRoiInLandscape = false
+
+    /// Lề hai bên làn (tính theo bề rộng làn) khi CV đề xuất hình chữ nhật đưa vào model
+    static let roiMarginLanes: CGFloat = 0.7
+
+    /// Dung sai (theo bề rộng làn) khi CV bám theo vị trí model gần nhất
+    static let anchorToleranceLanes: CGFloat = 0.35
+
+    /// Lưu dữ liệu học chân trời / táp lô vào UserDefaults để lần sau không phải học lại
+    static var persistCalibration = true
 }
 
 /// Mức tần suất lấy mẫu do Dart gửi xuống (AiDetectCar / AiDetectLane). Giá trị thô khớp `key` của enum Dart.
@@ -78,27 +85,61 @@ enum SamplingLevel: String, CaseIterable {
         return min(max(r, percentBand.lowerBound), percentBand.upperBound)
     }
 
-    // MARK: Tỉ lệ CV + quỹ đạo cảm biến (CHỈ cho nhận diện làn)
+    // MARK: Mẫu xen kẽ CV : model (CHỈ cho nhận diện làn)
 
-    /// Trong số frame làn được phép xử lý ở mức này, bao nhiêu % là frame CV + dự đoán quỹ đạo cảm biến chen vào,
-    /// phần còn lại là frame model.
-    ///   0   = 100% model thuần (không CV, không cảm biến)
-    ///   100 = 100% CV + quỹ đạo (không dùng model)
-    /// Các giá trị dưới đây để THỬ NGHIỆM, sửa tuỳ ý (0...100).
-    var cvSupportPercent: Int {
-        let onlyCV = 100
-        let onlyModel = 0
-        let halfCV = 50
-        
-        let retVal = onlyModel
+    /// Trong số frame làn được phép xử lý ở mức này (theo % của mức), chạy xen kẽ `cv` frame CV rồi `model` frame model.
+    /// Giá trị mặc định xấp xỉ 10 / 25 / 40 / 60 / 75% frame CV. Sửa tuỳ ý để thử nghiệm, hoặc Dart ghi đè bằng khoá `laneRunPattern`.
+    var laneRunPattern: LaneRunPattern {
         switch self {
-        case .turnOff:  return retVal
-        case .veryLow:  return retVal
-        case .low:      return retVal
-        case .medium:   return retVal
-        case .high:     return retVal
-        case .veryHigh: return retVal
+        case .turnOff:  return LaneRunPattern(cv: 0, model: 0)
+        case .veryLow:  return LaneRunPattern(cv: 1, model: 9)
+        case .low:      return LaneRunPattern(cv: 1, model: 3)
+        case .medium:   return LaneRunPattern(cv: 2, model: 3)
+        case .high:     return LaneRunPattern(cv: 3, model: 2)
+        case .veryHigh: return LaneRunPattern(cv: 3, model: 1)
         }
+    }
+}
+
+enum LaneFrameKind { case cv, model }
+
+/// Mẫu (numRunCv : numRunModel). 0:1 = chỉ model, 1:0 = chỉ CV, 5:5 = 5 frame CV rồi 5 frame model, lặp lại.
+struct LaneRunPattern: Equatable {
+    var cv: Int
+    var model: Int
+
+    init(cv: Int, model: Int) {
+        self.cv = max(0, min(99, cv))
+        self.model = max(0, min(99, model))
+    }
+
+    /// Đọc chuỗi dạng "8:4". Trả nil nếu sai cú pháp. "0:0" -> 1:0 (CV).
+    init?(string: String?) {
+        guard let s = string?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        let parts = s.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let a = Int(parts[0].trimmingCharacters(in: .whitespaces)),
+              let b = Int(parts[1].trimmingCharacters(in: .whitespaces)),
+              a >= 0, b >= 0 else { return nil }
+        self.init(cv: a, model: b)
+        if self.cv == 0 && self.model == 0 { self.cv = 1 }
+    }
+
+    var description: String { "\(cv):\(model)" }
+}
+
+/// Con trỏ chạy theo mẫu: `cv` frame đầu là CV, `model` frame sau là model, rồi quay lại.
+struct PatternCursor {
+    private var pos = 0
+
+    mutating func next(cv: Int, model: Int) -> LaneFrameKind {
+        if model <= 0 { return .cv }
+        if cv <= 0 { return .model }
+        let total = cv + model
+        if pos >= total { pos = 0 }
+        let kind: LaneFrameKind = pos < cv ? .cv : .model
+        pos += 1
+        return kind
     }
 }
 
