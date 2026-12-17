@@ -62,7 +62,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let videoEncoder = MetalVideoEncoder()
     private let overlayRenderer = TelemetryOverlayRenderer()
     private let powerGovernor = PowerGovernor()
-    private var carSampler = FractionSampler()
+    private let detectMng = DetectMng()
     private var cameraElevationRad: Double = 0       // Góc ngẩng trục camera so với phương ngang (dương = ngẩng lên)
     private var hasGravity = false
 
@@ -252,16 +252,16 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
     }
 
-    /// Nhận diện xe đúng X% số frame, X trong vùng của mức aiDetectCar (mặc định giữa vùng: 14/32/50/68/86%),
-    /// hoặc giá trị Dart yêu cầu (kẹp trong vùng). Detector tự xen 1 lượt full-frame / 3 lượt ROI.
-    private func shouldRunCarDetectionOnCurrentFrame(now: CFTimeInterval) -> Bool {
-        let pct = powerGovernor.effectivePercent(
+    /// % frame dành cho nhận diện xe, X trong vùng của mức aiDetectCar (mặc định giữa vùng: 14/32/50/68/86%),
+    /// hoặc giá trị Dart yêu cầu (kẹp trong vùng), đã hạ mức theo nhiệt / pin. Detector tự xen 1 lượt full-frame / 3 lượt ROI.
+    /// Việc frame nào chạy xe / làn do DetectMng phân bổ.
+    private func carDetectionPercent(now: CFTimeInterval) -> Double {
+        powerGovernor.effectivePercent(
             level: settings.aiDetectCar,
             requested: settings.aiDetectCarPercent,
             autoThrottle: settings.nativeAutoThrottle,
             now: now
         )
-        return carSampler.next(percent: pct)
     }
 
     // MARK: - Sensors / GPS
@@ -540,8 +540,17 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         var laneShape: LaneOverlayShape?
         var corridor: LaneCorridor?
 
-        // 1. Làn đường lai (model CoreML + CV + quỹ đạo), tự giới hạn theo aiDetectLane
-        if laneOn {
+        // 0. Điều phối: frame này chạy nhận diện xe, làn, cả hai, hay không cái nào (xen kẽ, lệch pha)
+        let schedule = detectMng.plan(
+            carRate: carOn ? carDetectionPercent(now: now) / 100 : 0,
+            laneRate: laneOn ? laneEstimator.effectivePercent(egoSpeedMps: egoSpeedMps, now: now) / 100 : 0,
+            carBusy: visionDetector.isBusy,
+            laneBusy: laneEstimator.isBusy,
+            now: now
+        )
+
+        // 1. Làn đường lai (model CoreML + CV + quỹ đạo)
+        if laneOn && schedule.runLane {
             laneEstimator.process(
                 pixelBuffer: rawPixelBuffer,
                 orientation: overlayOrientation,
@@ -549,13 +558,15 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 curvature: currentCurvature(speedMps: egoSpeedMps),
                 cameraElevationRad: hasGravity ? cameraElevationRad : nil
             )
+        }
+        if laneOn {
             corridor = laneEstimator.latestCorridor(for: overlayOrientation)
         }
         let laneTrusted = laneOn && (corridor?.confidence ?? 0) >= laneTrustMinConfidence
 
         // 2. Xe: detect theo aiDetectCar, rồi phân loại + quyết định vẽ / đỏ / cảnh báo
         if carOn {
-            if shouldRunCarDetectionOnCurrentFrame(now: now) {
+            if schedule.runCar {
                 visionDetector.processFrame(pixelBuffer: rawPixelBuffer, orientation: overlayOrientation)
             }
 

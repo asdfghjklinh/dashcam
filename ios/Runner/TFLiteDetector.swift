@@ -427,6 +427,13 @@ class TFLiteDetector {
         }
     }
 
+    /// Lượt nhận diện trước chưa xong (để bộ điều phối không cấp thêm frame)
+    var isBusy: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return isProcessing
+    }
+
     private func beginProcessing() -> Bool {
         stateLock.lock()
         defer { stateLock.unlock() }

@@ -174,7 +174,6 @@ final class LaneEstimator {
     private var _calibStatus = CalibrationStatus()
 
     // Chỉ dùng ở luồng camera (hàm process)
-    private var laneSampler = FractionSampler()
     private var cursor = PatternCursor()
     private let governor = PowerGovernor()
 
@@ -365,7 +364,27 @@ final class LaneEstimator {
         }
     }
 
-    /// Gọi mỗi frame từ queue camera; tự lấy mẫu theo % frame và bỏ qua nếu lượt trước chưa xong.
+    /// % số frame camera dành cho nhận diện làn (0...100) sau khi hạ mức theo nhiệt / pin và giảm khi xe đứng yên.
+    /// DetectMng dùng giá trị này làm tỉ lệ mong muốn.
+    func effectivePercent(egoSpeedMps: Double, now: CFTimeInterval) -> Double {
+        lock.lock()
+        let level = _level
+        let requested = _requestedPercent
+        let throttle = _autoThrottle
+        lock.unlock()
+        guard level != .turnOff else { return 0 }
+        var pct = governor.effectivePercent(level: level, requested: requested, autoThrottle: throttle, now: now)
+        if egoSpeedMps < 1.0 { pct *= 0.34 }
+        return pct
+    }
+
+    /// Lượt xử lý trước chưa xong
+    var isBusy: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return busy
+    }
+
+    /// Gọi từ queue camera ĐÚNG những frame DetectMng cho phép chạy làn; bỏ qua nếu lượt trước chưa xong.
     /// - Parameter cameraElevationRad: góc ngẩng của trục camera so với phương ngang (dương = ngẩng lên), nil nếu chưa biết
     func process(
         pixelBuffer: CVPixelBuffer,
@@ -378,7 +397,6 @@ final class LaneEstimator {
 
         lock.lock()
         let level = _level
-        let requested = _requestedPercent
         let patternOverride = _patternOverride
         let throttle = _autoThrottle
         let boost = _stableBoost
@@ -387,10 +405,8 @@ final class LaneEstimator {
 
         guard level != .turnOff else { return }
 
-        // 1. Có xử lý frame này không (đúng X% số frame; đứng yên thì thưa hơn)
-        var pct = governor.effectivePercent(level: level, requested: requested, autoThrottle: throttle, now: now)
-        if egoSpeedMps < 1.0 { pct *= 0.34 }
-        guard laneSampler.next(percent: pct) else { return }
+        // 1. Việc có xử lý frame này hay không do DetectMng quyết (theo effectivePercent); ở đây chỉ chống chồng lượt
+        let pct = effectivePercent(egoSpeedMps: egoSpeedMps, now: now)
 
         lock.lock()
         if busy { lock.unlock(); return }
@@ -779,7 +795,7 @@ final class LaneEstimator {
             // Model thuần: không thấy vạch thì không có làn (không đoán bằng quỹ đạo)
             stableRuns = 0
             if LaneTuning.debugLog {
-                zLog(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f => NO LANE",
+                print(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f => NO LANE",
                              landscape ? "LAND" : "PORT", plan.runModel ? "MODEL" : "CV", Double(srcH), Double(horizonY),
                              Double(dashTopFrac), plan.runModel ? dbgModelNote : "-", modelHealthy ? 1 : 0, ptX.count,
                              m.left != nil ? 1 : 0, m.right != nil ? 1 : 0, Double(widthScale)))
@@ -805,7 +821,7 @@ final class LaneEstimator {
             : horizonY
 
         if LaneTuning.debugLog {
-            zLog(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f acc=%d anch=%d conf=%d src=%@",
+            print(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f acc=%d anch=%d conf=%d src=%@",
                          landscape ? "LAND" : "PORT", plan.runModel ? "MODEL" : "CV", Double(srcH), Double(horizonY), Double(dashTopFrac),
                          plan.runModel ? dbgModelNote : "-", modelHealthy ? 1 : 0, ptX.count,
                          m.left != nil ? 1 : 0, m.right != nil ? 1 : 0, Double(widthScale),
