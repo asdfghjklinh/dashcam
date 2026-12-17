@@ -11,8 +11,12 @@ struct RoadExtent {
     let nearY: CGFloat
     /// Hàng cao nhất còn liên tục là mặt đường = giới hạn xa nhìn thấy được
     let farY: CGFloat
-    /// Mặt đường chạm tới đáy vùng đưa vào model: không thấy táp lô
+    /// Mặt đường chạm tới đáy vùng đưa vào model: không thấy táp lô (trong vùng này)
     let reachesBandBottom: Bool
+    /// Mỗi dải cột (trên toàn bề rộng nội dung) mà mặt đường KẾT THÚC bên trong vùng: điểm (x, y) pixel ảnh đứng = mép táp lô / capo
+    let nearPoints: [CGPoint]
+    /// Tỉ lệ dải cột có mặt đường mà mặt đường chạm tới đáy vùng (>= ~0.6: coi như không thấy táp lô)
+    let bottomFraction: CGFloat
 }
 
 /// Mặt nạ xác suất vạch kẻ đường (0...255) do model trả về, kèm hình học để chiếu lại lên lưới CV.
@@ -36,8 +40,8 @@ struct LaneModelOutput {
 }
 
 /// Bọc model CoreML phân vùng (xem tools/convert_lane_model.py): MỘT model hướng ngang LaneNetLandscape.mlpackage
-/// (vào 640x360, tỉ lệ 16:9). Hình chữ nhật đưa vào model do bộ ước lượng chọn (ảnh ngang: cả khung; ảnh đứng: vùng
-/// CV đề xuất), luôn cùng tỉ lệ 16:9, được co về kích thước đầu vào.
+/// (vào 640x360, tỉ lệ 16:9). Hình chữ nhật đưa vào model do bộ ước lượng chọn (cắt bỏ trời / táp lô theo LaneTuning.crop,
+/// ngang mặc định trọn khung), luôn cùng tỉ lệ 16:9, được co về kích thước đầu vào.
 ///
 /// Đầu ra: `lane_mask` (bắt buộc) và `road_mask` (tuỳ chọn, dùng để tìm mép táp lô và giới hạn xa).
 /// Chạy trên CPU + Neural Engine (không dùng GPU). Mọi hàm gọi từ một queue duy nhất (queue của LaneEstimator).
@@ -294,22 +298,42 @@ final class LaneModelDetector {
         return (w, h, Float(positive) / Float(w * h))
     }
 
-    /// Từ mặt nạ mặt đường (cột giữa 40% chiều ngang): hàng gần nhất còn là đường (mép táp lô) và hàng xa nhất còn liên tục.
+    /// Từ mặt nạ mặt đường: (1) cột giữa 40% của vùng nội dung -> hàng gần nhất còn là đường (mép táp lô) và hàng xa nhất còn liên tục;
+    /// (2) từng dải cột trên toàn bề rộng -> điểm mà mặt đường kết thúc (để khớp đường mép táp lô, có thể nghiêng).
     /// Cho phép đứt đoạn ngắn (xe phía trước cũng là "không phải mặt đường" nên tạo lỗ trong mặt nạ).
     private func computeRoadExtent(width w: Int, height h: Int, band: CGRect, content: CGRect) -> RoadExtent? {
         guard w > 8, h > 8, roadStorage.count == w * h else { return nil }
 
-        // Cột giữa 40% của VÙNG NỘI DUNG (bỏ phần bù letterbox), đổi sang toạ độ mặt nạ
         let k0 = CGFloat(h) / band.height                         // pixel model / pixel ảnh
         let cMid = (content.midX - band.minX) * k0
         let cHalf = content.width * k0 * 0.2
         let x0 = max(0, Int(cMid - cHalf))
         let x1 = min(w, Int(cMid + cHalf))
-        let span = max(1, x1 - x0)
+        guard x1 > x0 else { return nil }
+        let span = x1 - x0
         let rowLo = max(0, Int((content.minY - band.minY) * k0))
         let rowHi = min(h - 1, Int((content.maxY - band.minY) * k0) - 1)
         guard rowHi - rowLo > 8 else { return nil }
 
+        /// Hàng gần nhất (thấp nhất) có >= 50% pixel đường trong cột từ xa tới trước xb, 3 hàng liên tiếp; -1 nếu không có
+        func nearestRoadRow(_ xa: Int, _ xb: Int) -> Int {
+            let sp = max(1, xb - xa)
+            var rows = [Bool](repeating: false, count: h)
+            for y in rowLo...rowHi {
+                var c = 0
+                let base = y * w
+                for x in xa..<xb where roadStorage[base + x] > 127 { c += 1 }
+                rows[y] = Double(c) / Double(sp) >= 0.5
+            }
+            var y = rowHi
+            while y >= rowLo + 2 {
+                if rows[y] && rows[y - 1] && rows[y - 2] { return y }
+                y -= 1
+            }
+            return -1
+        }
+
+        // (1) Cột giữa
         var isRoad = [Bool](repeating: false, count: h)
         for y in rowLo...rowHi {
             var c = 0
@@ -335,11 +359,37 @@ final class LaneModelDetector {
             yy -= 1
         }
 
+        // (2) Các dải cột trên toàn bề rộng nội dung (24 dải)
         let k = band.height / CGFloat(h)
+        let cx0 = max(0, Int((content.minX - band.minX) * k0))
+        let cx1 = min(w, Int((content.maxX - band.minX) * k0))
+        let nb = 24
+        var pts: [CGPoint] = []
+        var roadBands = 0
+        var bottomBands = 0
+        if cx1 - cx0 >= nb {
+            let bw = (cx1 - cx0) / nb
+            for i in 0..<nb {
+                let xa = cx0 + i * bw
+                let xb = xa + bw
+                let r = nearestRoadRow(xa, xb)
+                guard r >= 0 else { continue }
+                roadBands += 1
+                if r >= rowHi - 2 {
+                    bottomBands += 1
+                } else {
+                    let xImg = band.minX + CGFloat(xa + xb) / 2 / k0
+                    pts.append(CGPoint(x: xImg, y: band.minY + CGFloat(r + 1) * k))
+                }
+            }
+        }
+
         return RoadExtent(
             nearY: band.minY + CGFloat(near + 1) * k,
             farY: band.minY + CGFloat(far) * k,
-            reachesBandBottom: near >= rowHi - 2
+            reachesBandBottom: near >= rowHi - 2,
+            nearPoints: pts,
+            bottomFraction: roadBands > 0 ? CGFloat(bottomBands) / CGFloat(roadBands) : 0
         )
     }
 

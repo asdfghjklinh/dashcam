@@ -2,7 +2,6 @@
 //  ZDebugLogger.swift
 //  Runner
 //
-//  Created by Tran Han Linh on 5/12/26.
 //
 
 #if DEBUG_LOG_FILE

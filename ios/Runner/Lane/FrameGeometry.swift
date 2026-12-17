@@ -7,14 +7,13 @@ import AVFoundation
 /// Cần tinh chỉnh theo vị trí gắn máy thực tế.
 enum CameraCalibration {
     static let vanishingX: CGFloat = 0.52            // Lái xe bên phải: lệch nhẹ sang phải
-    static let vanishingYPortrait: CGFloat = 0.32    // Đường chân trời (chuẩn hoá theo chiều cao ảnh đứng)
-    static let vanishingYLandscape: CGFloat = 0.45
+    /// Chân trời mặc định (tỉ lệ chiều cao ảnh) khi chưa học được: DÙNG CHUNG cho ảnh ngang và ảnh dọc.
+    static let defaultHorizonFraction: CGFloat = 0.45
     static let cameraHeightMeters: CGFloat = 1.4
     static let focalLengthFactor: CGFloat = 0.85     // f_px ≈ factor * cạnh dài của ảnh
 
-    static func vanishingY(landscape: Bool) -> CGFloat {
-        landscape ? vanishingYLandscape : vanishingYPortrait
-    }
+    /// Giữ tham số `landscape` cho code cũ gọi; giá trị không còn phụ thuộc hướng.
+    static func vanishingY(landscape: Bool) -> CGFloat { defaultHorizonFraction }
 }
 
 enum FrameGeometry {

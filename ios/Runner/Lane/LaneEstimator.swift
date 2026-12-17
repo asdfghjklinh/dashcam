@@ -30,11 +30,14 @@ struct LaneCorridor {
         case vision          // Thấy cả hai vạch bằng CV (model không khả dụng / không thấy)
         case visionOneLine   // Thấy một vạch, suy ra vạch còn lại
         case trajectory      // Không thấy vạch: chỉ dự đoán từ hình học + cảm biến
+        case learned         // Không thấy vạch: dùng hai điểm bắt đầu làn + điểm hội tụ đã học
     }
 
     let srcW: CGFloat
     let srcH: CGFloat
     let yBottom: CGFloat         // Đáy vùng làn (trên mép táp lô)
+    let dashY0: CGFloat?         // y mép táp lô (pixel) tại mép trái khung hình; nil = chưa học / không thấy
+    let dashY1: CGFloat?         // ... tại mép phải khung hình
     let horizonY: CGFloat
     let farY: CGFloat            // Giới hạn xa nhìn thấy được (>= horizonY)
     let xLeft: CGFloat
@@ -78,10 +81,32 @@ struct LaneCorridor {
         }
         guard yBottom - yLimit > 0.03 * srcH else { return nil }
 
-        var ys: [CGFloat] = [yBottom]
+        func edgeX(_ y: CGFloat, left: Bool) -> CGFloat? {
+            guard let b = bounds(atNormalizedY: y / srcH) else { return nil }
+            return (left ? b.left : b.right) * srcW
+        }
+        func dashY(atX x: CGFloat) -> CGFloat? {
+            guard let d0 = dashY0, let d1 = dashY1 else { return nil }
+            return d0 + (d1 - d0) * min(max(x / srcW, 0), 1)
+        }
+        /// Đáy của một mép: điểm mép làn cắt đường mép táp lô (không vẽ lên táp lô), tối đa là yBottom
+        func edgeBottom(left: Bool) -> CGFloat {
+            var y = yBottom
+            for _ in 0..<4 {
+                guard let x = edgeX(y, left: left), let yd = dashY(atX: x) else { break }
+                y = min(yBottom, yd - 0.006 * srcH)
+            }
+            return max(y, yLimit + 1)
+        }
+        let yBL = edgeBottom(left: true)
+        let yBR = edgeBottom(left: false)
+        let yCommon = min(yBL, yBR)
+        guard yCommon - yLimit > 0.03 * srcH else { return nil }
+
+        var ys: [CGFloat] = [yCommon]
         for z: CGFloat in [3, 4.5, 6.5, 9, 13, 18, 25, 35, 50, 70, 100, 140, 200] {
             let y = horizonY + f * h / z
-            if y < yBottom - 2 && y > yLimit { ys.append(y) }
+            if y < yCommon - 2 && y > yLimit { ys.append(y) }
         }
         ys.append(yLimit)
         ys.sort(by: >)                                         // gần -> xa
@@ -101,6 +126,12 @@ struct LaneCorridor {
             right.append(CGPoint(x: b.right, y: yn))
         }
         guard left.count >= 2 else { return nil }
+
+        // Hai điểm bắt đầu làn phía gần: mỗi mép kéo xuống tới mép táp lô của chính nó
+        if let xl = edgeX(yBL, left: true), let xr = edgeX(yBR, left: false) {
+            left[left.count - 1] = CGPoint(x: xl / srcW, y: yBL / srcH)
+            right[right.count - 1] = CGPoint(x: xr / srcW, y: yBR / srcH)
+        }
         return LaneOverlayShape(left: left, right: right, version: version)
     }
 }
@@ -111,7 +142,7 @@ struct LaneCorridor {
 ///
 ///  - Frame CV (ridge + Hough): nếu có "mỏ neo" từ model còn tươi thì chỉ nhận đường gần vị trí model (không trôi sang
 ///    làn bên cạnh, không kéo lên trời); chưa có neo thì chạy tự do với độ tin cậy thấp hơn.
-///  - Frame model: ảnh ngang đưa cả khung; ảnh đứng cắt bỏ trời / táp lô (LaneTuning.portraitCropTop/Bottom) rồi LETTERBOX
+///  - Frame model: cắt bỏ trời / táp lô theo LaneTuning.crop(landscape:) (ngang 0/0, dọc portraitCropTop/Bottom) rồi LETTERBOX
 ///    vào đầu vào 16:9, chạy model, đổi ngược mặt nạ về toạ độ ảnh đứng để dựng làn. Kết quả model thành "mỏ neo" cho frame CV kế tiếp.
 ///  - Mẫu xen kẽ (cv:model) theo từng mức lấy mẫu (SamplingLevel.laneRunPattern) hoặc Dart ghi đè.
 ///  - Quỹ đạo cảm biến (yaw rate / tốc độ): bù độ cong, phương án cuối khi không thấy vạch (chỉ khi mẫu có CV).
@@ -123,7 +154,6 @@ final class LaneEstimator {
     private let lineWidthMeters: CGFloat = 0.15
     private let refYFraction: CGFloat = 0.88               // Hàng tham chiếu để lưu x của hai vạch
     private let maxPoints = 4000
-    private let maxDashProbes = 12
 
     private let queue = DispatchQueue(label: "com.dashcam.lane", qos: .utility)
     private let lock = NSLock()
@@ -173,7 +203,9 @@ final class LaneEstimator {
 
     // Trạng thái ước lượng (chỉ dùng trên `queue`)
     private var stableRuns = 0
-    private var dashTopFrac: CGFloat = LaneTuning.defaultDashboardTopFraction
+    private var dashTopFrac: CGFloat = LaneTuning.defaultDashboardTopFraction     // = min(dashEdgeL, dashEdgeR), dùng cho ROI
+    private var dashEdgeL: CGFloat = LaneTuning.defaultDashboardTopFraction       // y mép táp lô tại mép trái / chiều cao ảnh
+    private var dashEdgeR: CGFloat = LaneTuning.defaultDashboardTopFraction
     private var roadFarY: CGFloat?
     private var modelFrameCount = 0
     private var probeCount = 0
@@ -425,6 +457,8 @@ final class LaneEstimator {
             widthScale = 1
             widthLearned = false
             dashTopFrac = LaneTuning.defaultDashboardTopFraction
+            dashEdgeL = LaneTuning.defaultDashboardTopFraction
+            dashEdgeR = LaneTuning.defaultDashboardTopFraction
             stateOrientation = orientation
         }
 
@@ -448,25 +482,28 @@ final class LaneEstimator {
             horizonY = CGFloat(hf) * srcH
         }
         horizonY = clampValue(horizonY, 0.02 * srcH, 0.85 * srcH)
-        if let d = cal.dashboardFraction() { dashTopFrac = clampValue(CGFloat(d), 0.45, 1.0) }
+        if let d = cal.dashboardLine() {
+            dashEdgeL = clampValue(CGFloat(d.left), 0.45, 1.0)
+            dashEdgeR = clampValue(CGFloat(d.right), 0.45, 1.0)
+        }
+        dashTopFrac = min(dashEdgeL, dashEdgeR)
 
         // 2. Frame model: CV đề xuất hình chữ nhật -> model
         var modelOut: LaneModelOutput?
         if plan.runModel {
             if detector.prepare() {
                 modelFrameCount += 1
-                let mayMissBottom = !landscape || LaneTuning.cropRoiInLandscape
+                let mayMissBottom = LaneTuning.crop(landscape: landscape).bottom > 0.001     // ảnh bị cắt mất phần đáy
                 let probe = mayMissBottom && !cal.dashboardReady && detector.hasRoadMask
-                    && probeCount < maxDashProbes && modelFrameCount % 5 == 0
+                    && probeCount < LaneTuning.maxDashProbes && modelFrameCount % 5 == 0
                 if probe { probeCount += 1 }
-                let rect = proposeRect(srcW: srcW, srcH: srcH, horizonY: horizonY,
-                                       aspect: detector.aspect, landscape: landscape, probe: probe)
+                let rect = proposeRect(srcW: srcW, srcH: srcH, landscape: landscape, probe: probe)
                 if let out = detector.infer(upright: upright, srcH: srcH, rect: rect,
                                             orientation: orientation, now: now) {
                     dbgModelNote = String(format: "rect=%.0f,%.0f,%.0f,%.0f pos=%.4f%@", rect.minX, rect.minY, rect.width, rect.height,
                                           out.positiveRatio, probe ? " PROBE" : "")
                     if out.looksSane {
-                        absorbRoadExtent(out, srcH: srcH, cal: cal)
+                        absorbRoadExtent(out, srcW: srcW, srcH: srcH, cal: cal)
                         if !probe { modelOut = out }      // Frame dò táp lô không dùng để dựng làn
                     } else {
                         dbgModelNote += " INSANE"
@@ -489,7 +526,7 @@ final class LaneEstimator {
         let geom = GridGeom(yTop: yTop, sx: sx, sy: sy, horizonY: horizonY, camH: camH)
         let refY = refYFraction * srcH
         let yBottomGrid = yTop + (CGFloat(laneGridH) - 0.5) / sy
-        let vxPx = CameraCalibration.vanishingX * srcW
+        let vxPx = CGFloat(cal.vanishingXFraction() ?? Double(CameraCalibration.vanishingX)) * srcW     // đã học, nếu chưa thì hằng số
         let vxG = Float(vxPx * sx)
         let vyG = Float((horizonY - yTop) * sy)
 
@@ -642,13 +679,16 @@ final class LaneEstimator {
                 anchor = Anchor(xL: s.xL, kL: s.kL, xR: s.xR, kR: s.kR, time: now)
             }
 
-            // Học điểm triệt tiêu: hai vạch thẳng, xe chạy thẳng, đủ độ phân kỳ
-            if accepted, me.both, me.base > 0.55, egoSpeedMps > 5, abs(curvature) < 1.0 / 600, me.kR - me.kL > 0.3 {
+            // Học điểm hội tụ (x, y) và hai điểm bắt đầu làn: hai vạch thẳng, xe chạy thẳng, đủ độ phân kỳ
+            if accepted, me.both, me.base > 0.55, egoSpeedMps >= LaneTuning.learnMinSpeedMps,
+               abs(curvature) < 1.0 / 600, me.kR - me.kL > 0.3 {
                 let yVP = refY - (me.xR - me.xL) / (me.kR - me.kL)
-                if yVP > 0.05 * srcH && yVP < 0.85 * srcH {
+                let xVP = me.xL + me.kL * (yVP - refY)
+                if yVP > 0.05 * srcH && yVP < 0.85 * srcH && xVP > 0 && xVP < srcW {
                     let wgt = plan.runModel ? 1.0 : (anchoredCV ? 0.6 : 0.25)
-                    cal.addVanishing(Double(yVP / srcH), weight: wgt, elevation: elev,
-                                     f: Double(f), srcH: Double(srcH), now: now)
+                    cal.addVanishingY(Double(yVP / srcH), weight: wgt, elevation: elev, f: Double(f), srcH: Double(srcH))
+                    cal.addLaneGeometry(vpX: Double(xVP / srcW), nearLeft: Double(me.xL / srcW),
+                                        nearRight: Double(me.xR / srcW), weight: wgt)
                 }
             }
         }
@@ -709,6 +749,16 @@ final class LaneEstimator {
 
             let steady = (source == .hybrid || source == .model) && confidence >= 75 && s.jitter < 0.05
             if steady { stableRuns += 1 } else { stableRuns = 0 }
+        } else if plan.useSensor, let ns = cal.nearStart(), cal.horizonReady, let vpxFrac = cal.vanishingXFraction() {
+            // Không thấy vạch: dựng làn từ hai điểm bắt đầu làn + điểm hội tụ đã học (độ tin cậy thấp: không đủ để vẽ / cảnh báo)
+            xL = CGFloat(ns.left) * srcW
+            xR = CGFloat(ns.right) * srcW
+            let vpx = CGFloat(vpxFrac) * srcW
+            kL = (xL - vpx) / denomPx
+            kR = (xR - vpx) / denomPx
+            source = .learned
+            confidence = egoSpeedMps >= 8 ? 30 : 10
+            stableRuns = 0
         } else if plan.useSensor {
             // Không có vạch: hành lang suy ra từ hình học (nửa làn / độ cao camera) + cảm biến
             let half = fallbackHalfWidthMeters * denomPx / camH * widthScale
@@ -765,6 +815,8 @@ final class LaneEstimator {
         let corridor = LaneCorridor(
             srcW: srcW, srcH: srcH,
             yBottom: yBottomGrid,
+            dashY0: cal.dashboardReady && dashEdgeL < 0.995 ? dashEdgeL * srcH : nil,
+            dashY1: cal.dashboardReady && dashEdgeR < 0.995 ? dashEdgeR * srcH : nil,
             horizonY: horizonY,
             farY: farY,
             xLeft: xL + kL * (yBottomGrid - refY),
@@ -786,46 +838,73 @@ final class LaneEstimator {
 
     // MARK: Hình chữ nhật đưa vào model
 
-    /// Vùng ảnh đứng đưa vào model (model tự letterbox về 16:9).
-    ///  - `probe`: nửa dưới khung hình để model thấy mép táp lô (chỉ khi chưa học xong táp lô).
-    ///  - Ảnh ngang (mặc định): cả khung hình (đã đúng 16:9 thì không có phần bù).
-    ///  - Ảnh đứng: cả chiều ngang, bỏ `LaneTuning.portraitCropTop` phía trên (trời) và `portraitCropBottom` phía dưới
-    ///    (táp lô); phần bù đen hai bên do letterbox.
-    private func proposeRect(srcW: CGFloat, srcH: CGFloat, horizonY: CGFloat,
-                             aspect: CGFloat, landscape: Bool, probe: Bool) -> CGRect {
+    /// Vùng ảnh đứng đưa vào model (model tự letterbox về 16:9). MỘT đường code cho cả ngang và dọc:
+    /// cả chiều ngang, bỏ `top` phía trên (trời) và `bottom` phía dưới (táp lô) theo `LaneTuning.crop(landscape:)`.
+    /// Ảnh ngang mặc định 0 / 0 (trọn khung). `probe`: nửa dưới khung hình để model thấy mép táp lô khi vùng crop che mất đáy
+    /// và chưa học xong táp lô.
+    private func proposeRect(srcW: CGFloat, srcH: CGFloat, landscape: Bool, probe: Bool) -> CGRect {
         if probe {
             return CGRect(x: 0, y: 0.5 * srcH, width: srcW, height: 0.5 * srcH)
         }
-        if landscape && !LaneTuning.cropRoiInLandscape {
-            var bw = srcW
-            var bh = srcW / aspect
-            if bh > srcH { bh = srcH; bw = srcH * aspect }
-            let y0 = clampValue(horizonY - 0.25 * bh, 0, srcH - bh)
-            return CGRect(x: (srcW - bw) / 2, y: y0, width: bw, height: bh)
-        }
-        let top = clampValue(LaneTuning.portraitCropTop, 0, 0.5) * srcH
-        let bottom = clampValue(LaneTuning.portraitCropBottom, 0, 0.5) * srcH
+        let c = LaneTuning.crop(landscape: landscape)
+        let top = clampValue(c.top, 0, 0.5) * srcH
+        let bottom = clampValue(c.bottom, 0, 0.5) * srcH
         return CGRect(x: 0, y: top, width: srcW, height: srcH - top - bottom)
     }
 
     // MARK: Táp lô & đoạn đường nhìn thấy
 
-    private func absorbRoadExtent(_ out: LaneModelOutput, srcH: CGFloat, cal: SceneCalibrator) {
+    /// Học mép táp lô từ mặt nạ mặt đường: khớp đường thẳng qua các điểm mặt đường kết thúc rồi lấy hai giao điểm với mép trái / phải khung.
+    /// Mặt đường chạm đáy vùng ở hầu hết các cột: nếu vùng chạm tới đáy KHUNG HÌNH thì không có táp lô trong ảnh (1.0);
+    /// nếu vùng bị crop mất đáy (ảnh dọc) thì chưa biết, bỏ qua (frame dò nửa dưới sẽ trả lời).
+    private func absorbRoadExtent(_ out: LaneModelOutput, srcW: CGFloat, srcH: CGFloat, cal: SceneCalibrator) {
         guard let r = out.road else { return }
-        if !r.reachesBandBottom {
-            let v = r.nearY / srcH
-            cal.addDashboard(Double(v))
-            dashTopFrac += (v - dashTopFrac) * 0.15
-        } else if out.content.maxY >= srcH - 2 {
-            cal.addDashboard(0.995)                              // Mặt đường chạm đáy khung: không có táp lô trong ảnh
-            dashTopFrac += (0.995 - dashTopFrac) * 0.15
+        var sample: (l: CGFloat, r: CGFloat)?
+        let bottomVisible = out.content.maxY >= srcH - 2
+
+        if r.nearPoints.count >= 3 && r.bottomFraction < 0.6 {
+            sample = fitDashLine(r.nearPoints, srcW: srcW, srcH: srcH)
+        } else if bottomVisible && r.bottomFraction >= 0.6 {
+            sample = (0.998, 0.998)
+        } else if !r.reachesBandBottom {
+            let v = clampValue(r.nearY / srcH, 0.45, 1.0)
+            sample = (v, v)
         }
-        dashTopFrac = clampValue(dashTopFrac, 0.45, 1.0)
+
+        if let sm = sample {
+            cal.addDashboard(left: Double(sm.l), right: Double(sm.r))
+            dashEdgeL += (sm.l - dashEdgeL) * 0.15
+            dashEdgeR += (sm.r - dashEdgeR) * 0.15
+            dashEdgeL = clampValue(dashEdgeL, 0.45, 1.0)
+            dashEdgeR = clampValue(dashEdgeR, 0.45, 1.0)
+        }
         if let old = roadFarY {
             roadFarY = old + (r.farY - old) * 0.3
         } else {
             roadFarY = r.farY
         }
+    }
+
+    /// Đường thẳng y = y0 + slope * x qua các điểm (loại điểm lệch, kẹp độ nghiêng); trả y/chiều cao tại x = 0 và x = srcW
+    private func fitDashLine(_ pts: [CGPoint], srcW: CGFloat, srcH: CGFloat) -> (l: CGFloat, r: CGFloat) {
+        func fit(_ p: [CGPoint]) -> (mx: CGFloat, my: CGFloat, slope: CGFloat) {
+            let n = CGFloat(p.count)
+            let mx = p.reduce(0) { $0 + $1.x } / n
+            let my = p.reduce(0) { $0 + $1.y } / n
+            var sxx: CGFloat = 0, sxy: CGFloat = 0
+            for q in p { sxx += (q.x - mx) * (q.x - mx); sxy += (q.x - mx) * (q.y - my) }
+            let xs = p.map { $0.x }
+            let span = (xs.max() ?? 0) - (xs.min() ?? 0)
+            var slope: CGFloat = (sxx > 1 && span > 0.3 * srcW) ? sxy / sxx : 0     // Dải điểm quá hẹp: coi là nằm ngang
+            slope = clampValue(slope, -0.25, 0.25)
+            return (mx, my, slope)
+        }
+        var f = fit(pts)
+        let inl = pts.filter { abs($0.y - (f.my + f.slope * ($0.x - f.mx))) <= 0.06 * srcH }
+        if inl.count >= 3 && inl.count < pts.count { f = fit(inl) }
+        let yl = clampValue((f.my + f.slope * (0 - f.mx)) / srcH, 0.45, 1.0)
+        let yr = clampValue((f.my + f.slope * (srcW - f.mx)) / srcH, 0.45, 1.0)
+        return (yl, yr)
     }
 
     // MARK: Chiếu mặt nạ model

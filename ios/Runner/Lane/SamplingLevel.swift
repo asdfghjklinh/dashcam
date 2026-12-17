@@ -16,13 +16,25 @@ enum LaneTuning {
     /// Mép táp lô mặc định (tỉ lệ chiều cao ảnh) khi chưa học được
     static let defaultDashboardTopFraction: CGFloat = 0.90
 
-    /// Ảnh ngang: false = đưa cả khung hình vào model (mặc định); true = cũng cắt vùng do CV đề xuất như ảnh đứng.
-    static var cropRoiInLandscape = false
+    // ── KHÁC BIỆT DUY NHẤT giữa ảnh ngang và ảnh dọc: vùng đưa vào model ─────────────────────────────
+    // Ảnh được cắt bỏ phía trên (trời) và phía dưới (táp lô) theo tỉ lệ chiều cao ảnh, phần còn lại LETTERBOX vào đầu vào 16:9.
+    // Ảnh ngang đưa trọn khung (0 / 0). Ảnh dọc bỏ bớt rìa trên / dưới (thử 0.10 hoặc 0.20). Mọi xử lý khác (tốc độ, góc máy,
+    // tiêu cự, chân trời, học cảnh ...) dùng CHUNG một đường code và cùng tham số.
+    static var landscapeCropTop: CGFloat = 0.0
+    static var landscapeCropBottom: CGFloat = 0.0
+    static var portraitCropTop: CGFloat = 0.20
+    static var portraitCropBottom: CGFloat = 0.10
 
-    /// Ảnh đứng: bỏ bớt phía trên (trời) và phía dưới (táp lô) theo tỉ lệ chiều cao ảnh (0.10 hoặc 0.20 ...) rồi letterbox
-    /// vào đầu vào 16:9 của model. Đổi tuỳ ý để thử nghiệm.
-    static var portraitCropTop: CGFloat = 0.2
-    static var portraitCropBottom: CGFloat = 0.2
+    static func crop(landscape: Bool) -> (top: CGFloat, bottom: CGFloat) {
+        landscape ? (landscapeCropTop, landscapeCropBottom) : (portraitCropTop, portraitCropBottom)
+    }
+
+    /// Tốc độ tối thiểu (m/s) để lấy mẫu học điểm hội tụ / điểm bắt đầu làn (tránh học lúc đứng yên / quẹo gắt).
+    /// Đặt 0 khi thử nghiệm tại bàn bằng video.
+    static var learnMinSpeedMps: Double = 5.0
+
+    /// Số lần dò táp lô tối đa (frame model nhìn nửa dưới ảnh) khi ảnh bị crop mất phần đáy và chưa học được táp lô
+    static var maxDashProbes = 12
 
     /// Dung sai (theo bề rộng làn) khi CV bám theo vị trí model gần nhất
     static let anchorToleranceLanes: CGFloat = 0.35

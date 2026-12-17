@@ -436,7 +436,14 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             "runPattern": (LaneRunPattern(string: settings.laneRunPattern) ?? settings.aiDetectLane.laneRunPattern).description,
             "horizonCalibrated": calib.horizonReady,
             "dashboardCalibrated": calib.dashboardReady,
-            "slopeMode": calib.slopeMode
+            "slopeMode": calib.slopeMode,
+            "laneStartLearned": calib.laneStartReady,
+            "horizonY": calib.horizonFraction as Any,
+            "vanishingX": calib.vanishingXFraction as Any,
+            "dashboardLeftY": calib.dashboardLeftY as Any,
+            "dashboardRightY": calib.dashboardRightY as Any,
+            "nearLeftX": calib.nearLeftX as Any,
+            "nearRightX": calib.nearRightX as Any
         ])
     }
 
