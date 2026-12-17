@@ -1,5 +1,6 @@
 // File: ios/Runner/Lane/SamplingLevel.swift
 import Foundation
+import CoreGraphics
 
 /// Tham số thử nghiệm nhận diện làn (đổi lúc chạy / biên dịch tuỳ ý)
 enum LaneTuning {
@@ -18,11 +19,16 @@ enum LaneTuning {
     /// Ảnh ngang: false = đưa cả khung hình vào model (mặc định); true = cũng cắt vùng do CV đề xuất như ảnh đứng.
     static var cropRoiInLandscape = false
 
-    /// Lề hai bên làn (tính theo bề rộng làn) khi CV đề xuất hình chữ nhật đưa vào model
-    static let roiMarginLanes: CGFloat = 0.7
+    /// Ảnh đứng: bỏ bớt phía trên (trời) và phía dưới (táp lô) theo tỉ lệ chiều cao ảnh (0.10 hoặc 0.20 ...) rồi letterbox
+    /// vào đầu vào 16:9 của model. Đổi tuỳ ý để thử nghiệm.
+    static var portraitCropTop: CGFloat = 0.2
+    static var portraitCropBottom: CGFloat = 0.2
 
     /// Dung sai (theo bề rộng làn) khi CV bám theo vị trí model gần nhất
     static let anchorToleranceLanes: CGFloat = 0.35
+
+    /// In dòng [LaneDbg] cho mỗi lần xử lý (hướng, vùng đưa vào model, tỉ lệ pixel dương, số điểm, có thấy vạch trái/phải ...). Tắt khi phát hành.
+    static var debugLog = true
 
     /// Lưu dữ liệu học chân trời / táp lô vào UserDefaults để lần sau không phải học lại
     static var persistCalibration = true

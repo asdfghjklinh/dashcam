@@ -20,8 +20,11 @@ struct LaneModelOutput {
     let mask: [UInt8]               // height * width, hàng 0 = trên cùng
     let width: Int
     let height: Int
-    /// Vùng ảnh đứng (pixel, gốc trên-trái) đã đưa vào model
+    /// Hệ quy chiếu của mặt nạ trong ảnh đứng (pixel, gốc trên-trái): hình chữ nhật ẢO phủ toàn bộ đầu vào model
+    /// (gồm cả phần bù letterbox, có thể nằm ngoài khung hình). Đổi: pixel_model = (pixel_ảnh - band.min) * (width / band.width)
     let band: CGRect
+    /// Vùng ảnh đứng thật sự được đưa vào model (không gồm phần bù đen)
+    let content: CGRect
     let orientation: AVCaptureVideoOrientation
     let timestamp: CFTimeInterval
     /// Tỉ lệ pixel > 50%: quá cao nghĩa là model đang "loá" (đầu ra rác) -> bỏ qua
@@ -97,37 +100,51 @@ final class LaneModelDetector {
 
     // MARK: Suy luận
 
+    /// Cắt `rect` (pixel ảnh đứng) rồi đặt vào đầu vào model theo kiểu LETTERBOX: co đều (giữ tỉ lệ) cho vừa khung,
+    /// căn giữa, phần thừa tô đen. Khi `rect` cùng tỉ lệ model thì không có phần bù.
     func infer(upright: CIImage,
                srcH: CGFloat,
-               rect band: CGRect,
+               rect: CGRect,
                orientation: AVCaptureVideoOrientation,
                now: CFTimeInterval) -> LaneModelOutput? {
         loadIfNeeded()
-        guard isAvailable, let buf = inputBuffer else { return nil }
+        guard isAvailable, let buf = inputBuffer, rect.width > 8, rect.height > 8 else { return nil }
+
+        let s = min(CGFloat(inW) / rect.width, CGFloat(inH) / rect.height)
+        let dw = rect.width * s
+        let dh = rect.height * s
+        let ox = (CGFloat(inW) - dw) / 2                  // Bù trái (gốc trên-trái)
+        let oy = (CGFloat(inH) - dh) / 2
 
         // CIImage có gốc ở dưới-trái nên đổi y của vùng cắt
-        let ciCrop = CGRect(x: band.minX, y: srcH - band.maxY, width: band.width, height: band.height)
-        let scaled = upright
+        let ciCrop = CGRect(x: rect.minX, y: srcH - rect.maxY, width: rect.width, height: rect.height)
+        let placed = upright
             .cropped(to: ciCrop)
             .transformed(by: CGAffineTransform(translationX: -ciCrop.minX, y: -ciCrop.minY))
-            .transformed(by: CGAffineTransform(scaleX: CGFloat(inW) / band.width, y: CGFloat(inH) / band.height))
-        ciContext.render(scaled, to: buf,
-                         bounds: CGRect(x: 0, y: 0, width: inW, height: inH),
-                         colorSpace: rgb)
+            .transformed(by: CGAffineTransform(scaleX: s, y: s))
+            .transformed(by: CGAffineTransform(translationX: ox, y: CGFloat(inH) - oy - dh))
+        let full = CGRect(x: 0, y: 0, width: inW, height: inH)
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
+        ciContext.render(placed.composited(over: black), to: buf, bounds: full, colorSpace: rgb)
 
         guard let out = try? predict(buffer: buf),
               let lane = readMask(out.featureValue(for: laneOutputName), into: &laneStorage) else { return nil }
 
+        // Hệ quy chiếu ảo phủ cả đầu vào model
+        let band = CGRect(x: rect.minX - ox / s, y: rect.minY - oy / s,
+                          width: CGFloat(inW) / s, height: CGFloat(inH) / s)
+
         var road: RoadExtent?
         if let name = roadOutputName,
            let r = readMask(out.featureValue(for: name), into: &roadStorage) {
-            road = computeRoadExtent(width: r.w, height: r.h, band: band)
+            road = computeRoadExtent(width: r.w, height: r.h, band: band, content: rect)
         }
 
         return LaneModelOutput(
             mask: laneStorage,
             width: lane.w, height: lane.h,
             band: band,
+            content: rect,
             orientation: orientation,
             timestamp: now,
             positiveRatio: lane.positive,
@@ -261,12 +278,12 @@ final class LaneModelDetector {
             default:       return 0
             }
         }
-        zLog("====> Before : ")
-        guard arr.dataType == .float32 || arr.dataType == .float16 || arr.dataType == .double else {
-            print ("====> LỖI RỒI: readMultiArray: ")
-            zLog("====> LỖI RỒI: readMultiArray: ")
-            return nil }
-        zLog("====> After : ")
+        if #available(iOS 16.0, *) {
+            guard arr.dataType == .float32 || arr.dataType == .float16 || arr.dataType == .double else { return nil }
+        } else {
+            // Fallback on earlier versions
+        }
+
         for y in 0..<h {
             for x in 0..<w {
                 let v = UInt8(max(0, min(255, fetch(y, x) * 255)))
@@ -279,15 +296,22 @@ final class LaneModelDetector {
 
     /// Từ mặt nạ mặt đường (cột giữa 40% chiều ngang): hàng gần nhất còn là đường (mép táp lô) và hàng xa nhất còn liên tục.
     /// Cho phép đứt đoạn ngắn (xe phía trước cũng là "không phải mặt đường" nên tạo lỗ trong mặt nạ).
-    private func computeRoadExtent(width w: Int, height h: Int, band: CGRect) -> RoadExtent? {
+    private func computeRoadExtent(width w: Int, height h: Int, band: CGRect, content: CGRect) -> RoadExtent? {
         guard w > 8, h > 8, roadStorage.count == w * h else { return nil }
 
-        let x0 = Int(Double(w) * 0.30)
-        let x1 = Int(Double(w) * 0.70)
+        // Cột giữa 40% của VÙNG NỘI DUNG (bỏ phần bù letterbox), đổi sang toạ độ mặt nạ
+        let k0 = CGFloat(h) / band.height                         // pixel model / pixel ảnh
+        let cMid = (content.midX - band.minX) * k0
+        let cHalf = content.width * k0 * 0.2
+        let x0 = max(0, Int(cMid - cHalf))
+        let x1 = min(w, Int(cMid + cHalf))
         let span = max(1, x1 - x0)
+        let rowLo = max(0, Int((content.minY - band.minY) * k0))
+        let rowHi = min(h - 1, Int((content.maxY - band.minY) * k0) - 1)
+        guard rowHi - rowLo > 8 else { return nil }
 
         var isRoad = [Bool](repeating: false, count: h)
-        for y in 0..<h {
+        for y in rowLo...rowHi {
             var c = 0
             let base = y * w
             for x in x0..<x1 where roadStorage[base + x] > 127 { c += 1 }
@@ -295,8 +319,8 @@ final class LaneModelDetector {
         }
 
         var near = -1
-        var y = h - 1
-        while y >= 2 {
+        var y = rowHi
+        while y >= rowLo + 2 {
             if isRoad[y] && isRoad[y - 1] && isRoad[y - 2] { near = y; break }
             y -= 1
         }
@@ -306,7 +330,7 @@ final class LaneModelDetector {
         var far = near
         var gap = 0
         var yy = near - 1
-        while yy >= 0 {
+        while yy >= rowLo {
             if isRoad[yy] { far = yy; gap = 0 } else { gap += 1; if gap > maxGap { break } }
             yy -= 1
         }
@@ -315,7 +339,7 @@ final class LaneModelDetector {
         return RoadExtent(
             nearY: band.minY + CGFloat(near + 1) * k,
             farY: band.minY + CGFloat(far) * k,
-            reachesBandBottom: near >= h - 3
+            reachesBandBottom: near >= rowHi - 2
         )
     }
 

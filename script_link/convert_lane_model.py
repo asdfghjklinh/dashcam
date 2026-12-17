@@ -9,10 +9,10 @@ Hai đầu ra ảnh xám 8-bit:
     road_mask  xác suất mặt đường / drivable area (0..255): dùng tìm mép táp lô và giới hạn xa nhìn thấy
 
 BƯỚC 1 - chuyển đổi (không chạy dự đoán, nên không bị sập vì lỗi của macOS khi chạy thử):
-    python3 convert_lane_model.py --repo ./TwinLiteNet --weights ./TwinLiteNet/pretrained/best.pth
+    python3.9 convert_lane_model.py --repo ./TwinLiteNet --weights ./TwinLiteNet/pretrained/best.pth
 
 BƯỚC 2 - kiểm tra file (chạy riêng bằng CPU, trong tiến trình con; sập cũng không ảnh hưởng bước 1):
-    python3 convert_lane_model.py --verify LaneNetLandscape.mlpackage --sample ./anh_duong_ngang.jpg
+    python3.9 convert_lane_model.py --verify LaneNetLandscape.mlpackage --sample ./anh_duong_ngang.jpg
   (hoặc thêm --sample vào bước 1 để tự kiểm tra sau khi lưu file)
 
 Nếu bước 2 báo lỗi, thử lại bước 1 với --precision fp32 để biết lỗi do FLOAT16 hay không

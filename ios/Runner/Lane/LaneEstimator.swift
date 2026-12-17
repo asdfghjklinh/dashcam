@@ -111,8 +111,8 @@ struct LaneCorridor {
 ///
 ///  - Frame CV (ridge + Hough): nếu có "mỏ neo" từ model còn tươi thì chỉ nhận đường gần vị trí model (không trôi sang
 ///    làn bên cạnh, không kéo lên trời); chưa có neo thì chạy tự do với độ tin cậy thấp hơn.
-///  - Frame model: CV (trạng thái hiện có) đề xuất hình chữ nhật 16:9 chứa làn -> cắt -> đưa vào model -> vẽ làn từ mặt nạ.
-///    Ảnh ngang mặc định đưa cả khung. Kết quả model thành "mỏ neo" cho các frame CV kế tiếp.
+///  - Frame model: ảnh ngang đưa cả khung; ảnh đứng cắt bỏ trời / táp lô (LaneTuning.portraitCropTop/Bottom) rồi LETTERBOX
+///    vào đầu vào 16:9, chạy model, đổi ngược mặt nạ về toạ độ ảnh đứng để dựng làn. Kết quả model thành "mỏ neo" cho frame CV kế tiếp.
 ///  - Mẫu xen kẽ (cv:model) theo từng mức lấy mẫu (SamplingLevel.laneRunPattern) hoặc Dart ghi đè.
 ///  - Quỹ đạo cảm biến (yaw rate / tốc độ): bù độ cong, phương án cuối khi không thấy vạch (chỉ khi mẫu có CV).
 ///  - SceneCalibrator: học dần chân trời và mép táp lô của cảnh (lưu lại), học lại khi gắn lại máy; lên/xuống dốc thì đóng băng.
@@ -177,6 +177,11 @@ final class LaneEstimator {
     private var roadFarY: CGFloat?
     private var modelFrameCount = 0
     private var probeCount = 0
+    /// Tỉ lệ bề rộng làn đo được / bề rộng kỳ vọng từ (f = 0.85 * cạnh dài, cao camera 1.4 m). Học từ model: video/ống kính
+    /// khác giả định (vd video dọc cắt từ video ngang, camera cao thấp khác) thì bề rộng làn kỳ vọng sai và bị loại nhầm.
+    private var widthScale: CGFloat = 1
+    private var widthLearned = false
+    private var dbgModelNote = ""
 
     /// Hình học lưới CV <-> pixel ảnh đứng
     private struct GridGeom {
@@ -417,6 +422,8 @@ final class LaneEstimator {
             roadFarY = nil
             modelFrameCount = 0
             probeCount = 0
+            widthScale = 1
+            widthLearned = false
             dashTopFrac = LaneTuning.defaultDashboardTopFraction
             stateOrientation = orientation
         }
@@ -455,10 +462,17 @@ final class LaneEstimator {
                 let rect = proposeRect(srcW: srcW, srcH: srcH, horizonY: horizonY,
                                        aspect: detector.aspect, landscape: landscape, probe: probe)
                 if let out = detector.infer(upright: upright, srcH: srcH, rect: rect,
-                                            orientation: orientation, now: now),
-                   out.looksSane {
-                    absorbRoadExtent(out, srcH: srcH, cal: cal)
-                    if !probe { modelOut = out }          // Frame dò táp lô không dùng để dựng làn
+                                            orientation: orientation, now: now) {
+                    dbgModelNote = String(format: "rect=%.0f,%.0f,%.0f,%.0f pos=%.4f%@", rect.minX, rect.minY, rect.width, rect.height,
+                                          out.positiveRatio, probe ? " PROBE" : "")
+                    if out.looksSane {
+                        absorbRoadExtent(out, srcH: srcH, cal: cal)
+                        if !probe { modelOut = out }      // Frame dò táp lô không dùng để dựng làn
+                    } else {
+                        dbgModelNote += " INSANE"
+                    }
+                } else {
+                    dbgModelNote = "infer=nil"
                 }
             } else {
                 lock.lock(); _modelUsable = false; lock.unlock()
@@ -493,8 +507,8 @@ final class LaneEstimator {
                 modelHealthy = projectModel(mo, yTop: yTop, sx: sx, sy: sy)
                 if modelHealthy {
                     fitRequireCovered = true
-                    fitXMin = max(3, Float(mo.band.minX * sx) + 2)
-                    fitXMax = min(Float(laneGridW - 4), Float(mo.band.maxX * sx) - 2)
+                    fitXMin = max(3, Float(mo.content.minX * sx) + 2)
+                    fitXMax = min(Float(laneGridW - 4), Float(mo.content.maxX * sx) - 2)
                     lock.lock(); _lastModelUse = now; lock.unlock()
                 }
             }
@@ -540,7 +554,8 @@ final class LaneEstimator {
         }
 
         let denomPx = max(10, refY - horizonY)
-        let expectedW = nominalLaneWidthMeters * denomPx / camH
+        let expectedW0 = nominalLaneWidthMeters * denomPx / camH
+        let expectedW = expectedW0 * widthScale
 
         var left = m.left.map(toPx)
         var right = m.right.map(toPx)
@@ -549,7 +564,18 @@ final class LaneEstimator {
 
         var widthScore: CGFloat = 1
         if let l = left, let r = right {
-            let ratio = (r.x - l.x) / expectedW
+            var ratio = (r.x - l.x) / expectedW
+            // Chưa học: tin hai vạch do model thấy (nếu bề rộng nằm trong khoảng rất rộng) để đặt thước đo bề rộng
+            if plan.runModel && !widthLearned && leftQ > 0.5 && rightQ > 0.5 {
+                let raw = (r.x - l.x) / expectedW0
+                if raw > 0.12 && raw < 4 {
+                    widthScale = raw
+                    widthLearned = true
+                    ratio = 1
+                }
+            } else if plan.runModel && widthLearned && ratio > 0.6 && ratio < 1.7 && leftQ > 0.5 && rightQ > 0.5 {
+                widthScale += ((r.x - l.x) / expectedW0 - widthScale) * 0.1
+            }
             if ratio < 0.45 || ratio > 2.3 {
                 if leftQ >= rightQ { right = nil } else { left = nil }
             } else if ratio < 0.65 {
@@ -685,7 +711,7 @@ final class LaneEstimator {
             if steady { stableRuns += 1 } else { stableRuns = 0 }
         } else if plan.useSensor {
             // Không có vạch: hành lang suy ra từ hình học (nửa làn / độ cao camera) + cảm biến
-            let half = fallbackHalfWidthMeters * denomPx / camH
+            let half = fallbackHalfWidthMeters * denomPx / camH * widthScale
             xL = vxPx - half
             xR = vxPx + half
             kL = (xL - vxPx) / denomPx
@@ -702,6 +728,12 @@ final class LaneEstimator {
         } else {
             // Model thuần: không thấy vạch thì không có làn (không đoán bằng quỹ đạo)
             stableRuns = 0
+            if LaneTuning.debugLog {
+                zLog(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f => NO LANE",
+                             landscape ? "LAND" : "PORT", plan.runModel ? "MODEL" : "CV", Double(srcH), Double(horizonY),
+                             Double(dashTopFrac), plan.runModel ? dbgModelNote : "-", modelHealthy ? 1 : 0, ptX.count,
+                             m.left != nil ? 1 : 0, m.right != nil ? 1 : 0, Double(widthScale)))
+            }
             lock.lock()
             latest = nil
             _stableBoost = 0
@@ -721,6 +753,14 @@ final class LaneEstimator {
         let farY: CGFloat = LaneTuning.clipOverlayToRoadExtent
             ? max(horizonY, min(roadFarY ?? horizonY, yBottomGrid - 0.05 * srcH))
             : horizonY
+
+        if LaneTuning.debugLog {
+            zLog(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f acc=%d anch=%d conf=%d src=%@",
+                         landscape ? "LAND" : "PORT", plan.runModel ? "MODEL" : "CV", Double(srcH), Double(horizonY), Double(dashTopFrac),
+                         plan.runModel ? dbgModelNote : "-", modelHealthy ? 1 : 0, ptX.count,
+                         m.left != nil ? 1 : 0, m.right != nil ? 1 : 0, Double(widthScale),
+                         accepted ? 1 : 0, anchoredCV ? 1 : 0, confidence, source.rawValue))
+        }
 
         let corridor = LaneCorridor(
             srcW: srcW, srcH: srcH,
@@ -746,52 +786,26 @@ final class LaneEstimator {
 
     // MARK: Hình chữ nhật đưa vào model
 
-    /// Hình chữ nhật cùng tỉ lệ model (16:9), toạ độ ảnh đứng.
-    ///  - `probe`: sát đáy khung để model thấy mép táp lô (chỉ khi chưa học xong táp lô).
-    ///  - Ảnh ngang (mặc định): cả khung hình.
-    ///  - Ảnh đứng (hoặc cropRoiInLandscape): từ trạng thái CV (nếu có) lấy tâm + bề rộng làn rồi cộng lề; chưa có thì
-    ///    dải rộng hết chiều ngang, đỉnh hơi trên chân trời. Với cấu hình mặc định, chiều rộng thường vẫn gần cả khung.
+    /// Vùng ảnh đứng đưa vào model (model tự letterbox về 16:9).
+    ///  - `probe`: nửa dưới khung hình để model thấy mép táp lô (chỉ khi chưa học xong táp lô).
+    ///  - Ảnh ngang (mặc định): cả khung hình (đã đúng 16:9 thì không có phần bù).
+    ///  - Ảnh đứng: cả chiều ngang, bỏ `LaneTuning.portraitCropTop` phía trên (trời) và `portraitCropBottom` phía dưới
+    ///    (táp lô); phần bù đen hai bên do letterbox.
     private func proposeRect(srcW: CGFloat, srcH: CGFloat, horizonY: CGFloat,
                              aspect: CGFloat, landscape: Bool, probe: Bool) -> CGRect {
-        func fullWidthRect() -> (CGFloat, CGFloat) {
+        if probe {
+            return CGRect(x: 0, y: 0.5 * srcH, width: srcW, height: 0.5 * srcH)
+        }
+        if landscape && !LaneTuning.cropRoiInLandscape {
             var bw = srcW
             var bh = srcW / aspect
             if bh > srcH { bh = srcH; bw = srcH * aspect }
-            return (bw, bh)
+            let y0 = clampValue(horizonY - 0.25 * bh, 0, srcH - bh)
+            return CGRect(x: (srcW - bw) / 2, y: y0, width: bw, height: bh)
         }
-
-        let (fw, fh) = fullWidthRect()
-        if probe {
-            return CGRect(x: (srcW - fw) / 2, y: srcH - fh, width: fw, height: fh)
-        }
-        if landscape && !LaneTuning.cropRoiInLandscape {
-            let y0 = clampValue(horizonY - 0.25 * fh, 0, srcH - fh)
-            return CGRect(x: (srcW - fw) / 2, y: y0, width: fw, height: fh)
-        }
-
-        let topAbove: CGFloat = 0.12
-        guard let s = state else {
-            let y0 = clampValue(horizonY - topAbove * fh, 0, srcH - fh)
-            return CGRect(x: (srcW - fw) / 2, y: y0, width: fw, height: fh)
-        }
-
-        let refY = refYFraction * srcH
-        let den = max(10, refY - horizonY)
-        var bw = fw
-        var bh = fh
-        var y0 = clampValue(horizonY - topAbove * bh, 0, srcH - bh)
-        for _ in 0..<3 {
-            let yMid = y0 + 0.7 * bh
-            let laneW = s.width * max(0, yMid - horizonY) / den
-            bw = clampValue(laneW * (1 + 2 * LaneTuning.roiMarginLanes), 0.5 * fw, fw)
-            bh = bw / aspect
-            y0 = clampValue(horizonY - topAbove * bh, 0, srcH - bh)
-        }
-        let yMid = y0 + 0.7 * bh
-        let t = clampValue((yMid - refY) , -srcH, srcH)
-        let cx = (s.xL + s.kL * t + s.xR + s.kR * t) / 2
-        let x0 = clampValue(cx - bw / 2, 0, srcW - bw)
-        return CGRect(x: x0, y: y0, width: bw, height: bh)
+        let top = clampValue(LaneTuning.portraitCropTop, 0, 0.5) * srcH
+        let bottom = clampValue(LaneTuning.portraitCropBottom, 0, 0.5) * srcH
+        return CGRect(x: 0, y: top, width: srcW, height: srcH - top - bottom)
     }
 
     // MARK: Táp lô & đoạn đường nhìn thấy
@@ -802,7 +816,7 @@ final class LaneEstimator {
             let v = r.nearY / srcH
             cal.addDashboard(Double(v))
             dashTopFrac += (v - dashTopFrac) * 0.15
-        } else if out.band.maxY >= srcH - 2 {
+        } else if out.content.maxY >= srcH - 2 {
             cal.addDashboard(0.995)                              // Mặt đường chạm đáy khung: không có táp lô trong ảnh
             dashTopFrac += (0.995 - dashTopFrac) * 0.15
         }
@@ -828,16 +842,18 @@ final class LaneEstimator {
 
         var colStart = [Int](repeating: -1, count: gw)
         for gx in 0..<gw {
-            let s = Int(((CGFloat(gx) / sx) - mo.band.minX) * kx)
-            colStart[gx] = (s >= 0 && s < mw) ? s : -1
+            let xImg = CGFloat(gx) / sx
+            let s = Int((xImg - mo.band.minX) * kx)
+            colStart[gx] = (s >= 0 && s < mw && xImg >= mo.content.minX && xImg < mo.content.maxX) ? s : -1
         }
 
         var covered = 0
         var evidence = 0
         mo.mask.withUnsafeBufferPointer { mask in
             for gy in 0..<gh {
-                let ys = Int((yTop + CGFloat(gy) / sy - mo.band.minY) * ky)
-                guard ys >= 0 && ys < mh else {
+                let yImg = yTop + CGFloat(gy) / sy
+                let ys = Int((yImg - mo.band.minY) * ky)
+                guard ys >= 0 && ys < mh && yImg >= mo.content.minY && yImg < mo.content.maxY else {
                     rowCovered[gy] = false
                     let base = gy * gw
                     for gx in 0..<gw { modelGrid[base + gx] = 0 }
@@ -1031,7 +1047,8 @@ final class LaneEstimator {
                 }
 
                 let kExpN = ((xb - vx) / denom) / slopeScale
-                if abs(kn - kExpN) > 0.30 + 0.35 * abs(kExpN) { continue }
+                // Frame model: mặt nạ đã chính xác nên không ép hướng về điểm triệt tiêu giả định (video / camera khác giả định)
+                if !modelFrame && abs(kn - kExpN) > 0.30 + 0.35 * abs(kExpN) { continue }
                 if xb < vx - centerMargin {
                     if bestL == nil || v > bestL!.v { bestL = (v, xb, kg) }
                 } else if xb > vx + centerMargin {
