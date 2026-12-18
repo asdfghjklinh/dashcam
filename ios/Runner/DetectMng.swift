@@ -15,11 +15,23 @@ import QuartzCore
 ///    khi tổng tỉ lệ <= 1. Hai tác vụ cùng đến hạn thì tác vụ đến hạn lâu hơn chạy trước, tác vụ kia dời sang frame kế
 ///    (tín dụng vẫn giữ nên tỉ lệ dài hạn không đổi). Tổng tỉ lệ > 1 thì buộc phải cho tối đa hai tác vụ chạy chung frame
 ///    (không thì không đạt tỉ lệ yêu cầu).
+///  - `.natural`: KHÔNG điều phối. Mỗi tác vụ tự lấy mẫu độc lập đúng tỉ lệ của mình (Bresenham riêng), có thể trùng frame hoặc
+///    lệch nhau tuỳ ngẫu nhiên; không dời pha, không kiểm tra bận (mỗi detector tự bỏ lượt khi còn bận).
 ///  - `.synchronized`: hai tác vụ cùng pha, chạy chung frame rồi nghỉ. Dùng để so sánh A/B năng lượng / nhiệt với `.staggered`.
+///
+/// Chỉ dùng khi CẢ HAI tác vụ đang bật. Nếu một trong hai (hoặc cả hai) tắt thì nơi gọi không gọi DetectMng
+/// (xem CameraNativeManager.scheduleDetection): tác vụ còn lại tự lấy mẫu theo tỉ lệ của nó.
 ///
 /// Tác vụ đang chạy dở (`busy`) thì không được cấp thêm; tín dụng bị kẹp ở `maxCredit` để sau khi kẹt không "bù" dồn cục.
 final class DetectMng {
-    enum Mode { case staggered, synchronized }
+    enum Mode: String {
+        case staggered, synchronized, natural
+
+        /// Khoá Dart `detectScheduleMode`; thiếu / sai = staggered
+        init(dartKey: String?) {
+            self = Mode(rawValue: dartKey ?? "") ?? .staggered
+        }
+    }
 
     struct Plan {
         var runCar = false
@@ -35,6 +47,8 @@ final class DetectMng {
     private enum Job: Int { case car = 0, lane = 1 }
 
     private var credit: [Double] = [0, 0]
+    private var carNatural = FractionSampler()
+    private var laneNatural = FractionSampler()
     private var active: [Bool] = [false, false]
 
     // Thống kê gỡ lỗi
@@ -48,6 +62,13 @@ final class DetectMng {
     ///   - carRate / laneRate: tỉ lệ frame mong muốn (0...1; 0 = tắt), tức % / 100 đã qua hạ mức nhiệt / pin
     ///   - carBusy / laneBusy: lượt trước của tác vụ chưa xong
     func plan(carRate: Double, laneRate: Double, carBusy: Bool, laneBusy: Bool, now: CFTimeInterval) -> Plan {
+        if mode == .natural {
+            var p = Plan()
+            p.runCar = carNatural.next(percent: clamp01(carRate) * 100)
+            p.runLane = laneNatural.next(percent: clamp01(laneRate) * 100)
+            return p
+        }
+
         let rates = [clamp01(carRate), clamp01(laneRate)]
         let busy = [carBusy, laneBusy]
 
@@ -83,6 +104,7 @@ final class DetectMng {
         switch mode {
         case .synchronized: budget = 2
         case .staggered:    budget = sum > 1.0 ? 2 : 1
+        case .natural:      budget = 2                    // Không tới đây (plan() đã thoát sớm ở mode này)
         }
 
         var p = Plan()
@@ -99,6 +121,8 @@ final class DetectMng {
     func reset() {
         credit = [0, 0]
         active = [false, false]
+        carNatural = FractionSampler()
+        laneNatural = FractionSampler()
     }
 
     // MARK: Nội bộ

@@ -169,11 +169,7 @@ final class LaneModelDetector {
 
         do {
             let cfg = MLModelConfiguration()
-            if #available(iOS 16.0, *) {
-                cfg.computeUnits = .cpuAndNeuralEngine
-            } else {
-                cfg.computeUnits = .all
-            }
+            cfg.computeUnits = LaneTuning.modelCompute.units       // Chọn nhân chạy model: xem LaneComputeChoice
             let m = try MLModel(contentsOf: url, configuration: cfg)
 
             guard let inDesc = m.modelDescription.inputDescriptionsByName.values.first(where: { $0.type == .image }),
@@ -273,19 +269,22 @@ final class LaneModelDetector {
         let ptr = arr.dataPointer
         var positive = 0
 
+        // `MLMultiArrayDataType.float16` chỉ có từ iOS 16 (iOS 15 không bao giờ trả float16)
+        let isHalf: Bool
+        if #available(iOS 16.0, *) {
+            isHalf = arr.dataType == .float16
+        } else {
+            isHalf = false
+        }
+        let isFloat = arr.dataType == .float32
+        let isDouble = arr.dataType == .double
+        guard isHalf || isFloat || isDouble else { return nil }
+
         func fetch(_ y: Int, _ x: Int) -> Float {
             let idx = y * strideY + x * strideX
-            switch arr.dataType {
-            case .float32: return ptr.assumingMemoryBound(to: Float.self)[idx]
-            case .float16: return LaneModelDetector.halfToFloat(ptr.assumingMemoryBound(to: UInt16.self)[idx])
-            case .double:  return Float(ptr.assumingMemoryBound(to: Double.self)[idx])
-            default:       return 0
-            }
-        }
-        if #available(iOS 16.0, *) {
-            guard arr.dataType == .float32 || arr.dataType == .float16 || arr.dataType == .double else { return nil }
-        } else {
-            // Fallback on earlier versions
+            if isFloat { return ptr.assumingMemoryBound(to: Float.self)[idx] }
+            if isHalf { return LaneModelDetector.halfToFloat(ptr.assumingMemoryBound(to: UInt16.self)[idx]) }
+            return Float(ptr.assumingMemoryBound(to: Double.self)[idx])
         }
 
         for y in 0..<h {

@@ -18,6 +18,8 @@ import QuartzCore
 //       (veryLow 5-23, low 23-41, medium 41-59, high 59-77, veryHigh 77-95; mặc định giữa vùng 14/32/50/68/86)
 //   laneRunPattern: chuỗi "cv:model" ghi đè mẫu xen kẽ của mức (SamplingLevel.laneRunPattern). 0:1 = chỉ model, 1:0 = chỉ CV,
 //       5:5 = 5 frame CV rồi 5 frame model, 1:9, 8:4 ... (tổng số frame làn vẫn theo aiDetectLane / aiDetectLanePercent)
+//   detectScheduleMode: "staggered" (mặc định, xen kẽ lệch pha) | "synchronized" (chạy chung frame) | "natural" (không điều phối).
+//       Chỉ có tác dụng khi cả nhận diện xe và làn đều bật.
 //   nativeAutoThrottle: Bool (mặc định true). false khi Dart tự hạ tải theo nhiệt độ / pin
 
 enum BoundingLabelMode: String {
@@ -47,6 +49,7 @@ struct DashcamRuntimeSettings {
     var aiDetectLanePercent: Double? = nil
     var laneRunPattern: String? = nil
     var nativeAutoThrottle: Bool = true
+    var detectScheduleMode: String? = nil
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -63,6 +66,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let overlayRenderer = TelemetryOverlayRenderer()
     private let powerGovernor = PowerGovernor()
     private let detectMng = DetectMng()
+    private var soloCarSampler = FractionSampler()     // Khi chỉ một trong hai nhận diện bật: không dùng DetectMng
+    private var soloLaneSampler = FractionSampler()
+    private var detectMngWasUsed = false
     private var cameraElevationRad: Double = 0       // Góc ngẩng trục camera so với phương ngang (dương = ngẩng lên)
     private var hasGravity = false
 
@@ -166,6 +172,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         laneEstimator.frequency = needsLaneDetection ? settings.aiDetectLane : .turnOff
         laneEstimator.requestedPercent = settings.aiDetectLanePercent
         laneEstimator.patternOverride = LaneRunPattern(string: settings.laneRunPattern)
+        detectMng.mode = DetectMng.Mode(dartKey: settings.detectScheduleMode)
         laneEstimator.autoThrottle = settings.nativeAutoThrottle
         if !needsLaneDetection { cachedLaneShape = nil }
         if !needsCarDetection { threatAnalyzer.reset() }
@@ -191,6 +198,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if args.keys.contains("aiDetectCarPercent") { settings.aiDetectCarPercent = (args["aiDetectCarPercent"] as? NSNumber)?.doubleValue }
         if args.keys.contains("aiDetectLanePercent") { settings.aiDetectLanePercent = (args["aiDetectLanePercent"] as? NSNumber)?.doubleValue }
         if args.keys.contains("laneRunPattern") { settings.laneRunPattern = args["laneRunPattern"] as? String }
+        if args.keys.contains("detectScheduleMode") { settings.detectScheduleMode = args["detectScheduleMode"] as? String }
         if let v = args["nativeAutoThrottle"] as? Bool { settings.nativeAutoThrottle = v }
 
         currentTelemetry.appName = settings.appName
@@ -262,6 +270,33 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             autoThrottle: settings.nativeAutoThrottle,
             now: now
         )
+    }
+
+    /// Quyết định frame này chạy xe / làn. Cả hai bật: DetectMng (mode .natural = không can thiệp).
+    /// Một trong hai (hoặc cả hai) tắt: KHÔNG gọi DetectMng, tác vụ còn bật tự lấy mẫu theo tỉ lệ của nó.
+    private func scheduleDetection(carOn: Bool, laneOn: Bool, egoSpeedMps: Double, now: CFTimeInterval) -> DetectMng.Plan {
+        let carPct = carOn ? carDetectionPercent(now: now) : 0
+        let lanePct = laneOn ? laneEstimator.effectivePercent(egoSpeedMps: egoSpeedMps, now: now) : 0
+
+        if carOn && laneOn {
+            detectMngWasUsed = true
+            return detectMng.plan(
+                carRate: carPct / 100,
+                laneRate: lanePct / 100,
+                carBusy: visionDetector.isBusy,
+                laneBusy: laneEstimator.isBusy,
+                now: now
+            )
+        }
+
+        if detectMngWasUsed {              // Vừa chuyển từ hai tác vụ sang một: xoá pha / tín dụng cũ
+            detectMngWasUsed = false
+            detectMng.reset()
+        }
+        var p = DetectMng.Plan()
+        if carOn { p.runCar = soloCarSampler.next(percent: carPct) }
+        if laneOn { p.runLane = soloLaneSampler.next(percent: lanePct) }
+        return p
     }
 
     // MARK: - Sensors / GPS
@@ -541,13 +576,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         var corridor: LaneCorridor?
 
         // 0. Điều phối: frame này chạy nhận diện xe, làn, cả hai, hay không cái nào (xen kẽ, lệch pha)
-        let schedule = detectMng.plan(
-            carRate: carOn ? carDetectionPercent(now: now) / 100 : 0,
-            laneRate: laneOn ? laneEstimator.effectivePercent(egoSpeedMps: egoSpeedMps, now: now) / 100 : 0,
-            carBusy: visionDetector.isBusy,
-            laneBusy: laneEstimator.isBusy,
-            now: now
-        )
+        let schedule = scheduleDetection(carOn: carOn, laneOn: laneOn, egoSpeedMps: egoSpeedMps, now: now)
 
         // 1. Làn đường lai (model CoreML + CV + quỹ đạo)
         if laneOn && schedule.runLane {

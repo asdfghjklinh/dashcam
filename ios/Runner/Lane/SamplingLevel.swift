@@ -1,6 +1,7 @@
 // File: ios/Runner/Lane/SamplingLevel.swift
 import Foundation
 import CoreGraphics
+import CoreML
 
 /// Tham số thử nghiệm nhận diện làn (đổi lúc chạy / biên dịch tuỳ ý)
 enum LaneTuning {
@@ -42,8 +43,31 @@ enum LaneTuning {
     /// In dòng [LaneDbg] cho mỗi lần xử lý (hướng, vùng đưa vào model, tỉ lệ pixel dương, số điểm, có thấy vạch trái/phải ...). Tắt khi phát hành.
     static var debugLog = true
 
+    /// Nhân phần cứng cho model làn (CoreML). Mặc định Neural Engine (+CPU): thường tiết kiệm điện / ít nóng nhất cho mạng tích chập fp16
+    /// và không tranh GPU với overlay Metal, bộ mã hoá video và detector xe (TFLite Metal delegate). Đổi để A/B trên máy thật.
+    static var modelCompute: LaneComputeChoice = .neuralEngine
+
     /// Lưu dữ liệu học chân trời / táp lô vào UserDefaults để lần sau không phải học lại
     static var persistCalibration = true
+}
+
+/// Lựa chọn nhân chạy model làn. `.neuralEngine` cần iOS 16 (thấp hơn tự dùng `.all`).
+enum LaneComputeChoice {
+    case neuralEngine       // CPU + Neural Engine, không GPU
+    case all                // CPU + GPU + Neural Engine: Core ML tự chia theo lớp
+    case cpuAndGPU
+    case cpuOnly
+
+    var units: MLComputeUnits {
+        switch self {
+        case .neuralEngine:
+            if #available(iOS 16.0, *) { return .cpuAndNeuralEngine }
+            return .all
+        case .all:      return .all
+        case .cpuAndGPU: return .cpuAndGPU
+        case .cpuOnly:  return .cpuOnly
+        }
+    }
 }
 
 /// Mức tần suất lấy mẫu do Dart gửi xuống (AiDetectCar / AiDetectLane). Giá trị thô khớp `key` của enum Dart.
