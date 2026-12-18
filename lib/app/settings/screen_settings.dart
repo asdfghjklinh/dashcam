@@ -1,16 +1,19 @@
 // File: lib/app/settings/screen_settings.dart
 
+import 'package:dashcam/core_link/app_mng.dart';
 import 'package:flutter/material.dart';
 import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/core_link/services/service_mng_orientation.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
 import 'package:dashcam/core_link/widgets/widget_rotated_dropdown.dart';
+import 'package:dashcam/l10n/app_localizations.dart';
 
 class ScreenSettings extends StatelessWidget {
   const ScreenSettings({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final settings = SettingsScope.of(context);
     final quarterTurns = OrientationScope.of(context).quarterTurns;
 
@@ -25,8 +28,24 @@ class ScreenSettings extends StatelessWidget {
             _SectionCard(
               title: 'Hiển thị & Ghi hình',
               children: [
+                ListenableBuilder(
+                  listenable: AppSet.instance,
+                  builder: (context, _) {
+                    final l10n = AppLocalizations.of(context);
+                    return ListTile(
+                      title: Text(l10n.settingsTitle), // hoặc nhãn ngôn ngữ trong .arb của bạn
+                      trailing: WidgetRotatedDropdown<AppLanguage>(
+                        value: AppSet.language,
+                        items: AppLanguage.values,
+                        labelBuilder: (opt) => opt.label,
+                        onChanged: AppSet.setLanguage,
+                      ),
+                    );
+                  },
+                ),
+
                 ListTile(
-                  title: const Text('Hướng màn hình'),
+                  title: Text(l10n.labelOrientation),
                   subtitle: Text(settings.orientation.label),
                   trailing: WidgetRotatedDropdown<AppOrientation>(
                     value: settings.orientation,

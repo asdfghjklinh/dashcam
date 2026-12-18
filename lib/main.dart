@@ -7,10 +7,13 @@ import 'package:dashcam/app/settings/provider_settings.dart';
 import 'package:dashcam/app/app_tab_bar.dart';
 import 'package:dashcam/core_link/z_debug/debug_provider.dart';
 import 'package:dashcam/core_link/app_mng.dart';
+import 'l10n/app_localizations.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppMng.instance.init();
+  await AppSet.init();
   await DebugProvider.instance.init();
   zLog('Main đã chạy');
 
@@ -40,13 +43,30 @@ class DashcamApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Dashcam App',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData.light().copyWith(
-        scaffoldBackgroundColor: Colors.yellow,
-      ),
-      home: const MyTabBar(),
+    return ListenableBuilder(
+      listenable: AppSet.instance,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Dashcam App',
+          locale: AppSet.language.locale,
+          onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [
+            Locale('en'),
+            Locale('vi'),
+          ],
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData.light().copyWith(
+            scaffoldBackgroundColor: Colors.yellow,
+          ),
+          home: const MyTabBar(),
+        );
+      },
     );
   }
 }
