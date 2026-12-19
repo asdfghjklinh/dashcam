@@ -163,19 +163,16 @@ final class LaneEstimator {
     private var latest: LaneCorridor?
     private var version = 0
     private var _level: SamplingLevel = .medium
-    private var _requestedPercent: Double?
     private var _patternOverride: LaneRunPattern?
-    private var _autoThrottle = true
     private var _overlayHz: Double = 6
     private var _freshWindow: CFTimeInterval = 1.5
-    private var _stableBoost: Double = 0
+    private var _steadySince: CFTimeInterval?        // Làn "ổn định" liên tục từ lúc này (bảo vệ bằng lock)
     private var _modelUsable = true
     private var _lastModelUse: CFTimeInterval = 0
     private var _calibStatus = CalibrationStatus()
 
     // Chỉ dùng ở luồng camera (hàm process)
     private var cursor = PatternCursor()
-    private let governor = PowerGovernor()
 
     private let detector = LaneModelDetector(modelName: "LaneNetLandscape")
     private let calibPortrait = SceneCalibrator(orientationClass: "portrait")
@@ -201,7 +198,6 @@ final class LaneEstimator {
     private var fitXMax: Float = Float(laneGridW - 4)
 
     // Trạng thái ước lượng (chỉ dùng trên `queue`)
-    private var stableRuns = 0
     private var dashTopFrac: CGFloat = LaneTuning.defaultDashboardTopFraction     // = min(dashEdgeL, dashEdgeR), dùng cho ROI
     private var dashEdgeL: CGFloat = LaneTuning.defaultDashboardTopFraction       // y mép táp lô tại mép trái / chiều cao ảnh
     private var dashEdgeR: CGFloat = LaneTuning.defaultDashboardTopFraction
@@ -306,22 +302,10 @@ final class LaneEstimator {
         }
     }
 
-    /// % frame được xử lý do Dart yêu cầu (nil = giữa vùng của mức). Luôn bị kẹp trong vùng của mức đã chọn.
-    var requestedPercent: Double? {
-        get { lock.lock(); defer { lock.unlock() }; return _requestedPercent }
-        set { lock.lock(); _requestedPercent = newValue; lock.unlock() }
-    }
-
     /// Ghi đè `SamplingLevel.laneRunPattern` lúc chạy (vd "8:4"); nil = dùng mẫu của mức.
     var patternOverride: LaneRunPattern? {
         get { lock.lock(); defer { lock.unlock() }; return _patternOverride }
         set { lock.lock(); _patternOverride = newValue; lock.unlock() }
-    }
-
-    /// true: tự hạ mức khi máy nóng / Low Power. false: Dart tự điều phối.
-    var autoThrottle: Bool {
-        get { lock.lock(); defer { lock.unlock() }; return _autoThrottle }
-        set { lock.lock(); _autoThrottle = newValue; lock.unlock() }
     }
 
     /// Tần suất dựng lại đa giác làn để vẽ (Hz, ước theo 30 fps)
@@ -346,14 +330,13 @@ final class LaneEstimator {
     func reset() {
         lock.lock()
         latest = nil
-        _stableBoost = 0
+        _steadySince = nil
         lock.unlock()
         queue.async { [weak self] in
             guard let self = self else { return }
             self.state = nil
             self.anchor = nil
             self.pendingJumps = 0
-            self.stableRuns = 0
             self.roadFarY = nil
             self.modelFrameCount = 0
             self.probeCount = 0
@@ -364,18 +347,17 @@ final class LaneEstimator {
         }
     }
 
-    /// % số frame camera dành cho nhận diện làn (0...100) sau khi hạ mức theo nhiệt / pin và giảm khi xe đứng yên.
-    /// DetectMng dùng giá trị này làm tỉ lệ mong muốn.
-    func effectivePercent(egoSpeedMps: Double, now: CFTimeInterval) -> Double {
+    /// Làn đã ổn định liên tục >= LoadPolicy.laneStableSeconds (dùng để hạ tải model làn)
+    func isStable(now: CFTimeInterval) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let t = _steadySince else { return false }
+        return now - t >= LoadPolicy.laneStableSeconds
+    }
+
+    private func setSteady(_ on: Bool, now: CFTimeInterval) {
         lock.lock()
-        let level = _level
-        let requested = _requestedPercent
-        let throttle = _autoThrottle
+        if !on { _steadySince = nil } else if _steadySince == nil { _steadySince = now }
         lock.unlock()
-        guard level != .turnOff else { return 0 }
-        var pct = governor.effectivePercent(level: level, requested: requested, autoThrottle: throttle, now: now)
-        if egoSpeedMps < 1.0 { pct *= 0.34 }
-        return pct
     }
 
     /// Lượt xử lý trước chưa xong
@@ -391,22 +373,21 @@ final class LaneEstimator {
         orientation: AVCaptureVideoOrientation,
         egoSpeedMps: Double,
         curvature: Double,
-        cameraElevationRad: Double?
+        cameraElevationRad: Double?,
+        samplingPercent: Double
     ) {
         let now = CACurrentMediaTime()
 
         lock.lock()
         let level = _level
         let patternOverride = _patternOverride
-        let throttle = _autoThrottle
-        let boost = _stableBoost
         let usable = _modelUsable
         lock.unlock()
 
         guard level != .turnOff else { return }
 
-        // 1. Việc có xử lý frame này hay không do DetectMng quyết (theo effectivePercent); ở đây chỉ chống chồng lượt
-        let pct = effectivePercent(egoSpeedMps: egoSpeedMps, now: now)
+        // 1. Việc có xử lý frame này hay không do DetectMng / bộ lấy mẫu quyết (theo samplingPercent); ở đây chỉ chống chồng lượt
+        let pct = samplingPercent
 
         lock.lock()
         if busy { lock.unlock(); return }
@@ -418,11 +399,8 @@ final class LaneEstimator {
 
         // 2. Frame này là CV hay model (theo mẫu cv:model)
         var pattern = patternOverride ?? level.laneRunPattern
-        if !usable || (throttle && pattern.model > 0 && governor.isCritical(now: now)) {
-            pattern = LaneRunPattern(cv: 1, model: 0)                          // Chưa có file model / quá nóng: chỉ CV
-        } else if LaneTuning.adaptiveStability && pattern.cv > 0 && pattern.model > 0 && boost > 0 {
-            let m = Int(ceil(Double(pattern.model) * (1 - boost)))             // Làn ổn định: bớt frame model
-            pattern = LaneRunPattern(cv: pattern.cv, model: max(1, m))
+        if !usable {
+            pattern = LaneRunPattern(cv: 1, model: 0)                          // Chưa có file model: chỉ CV
         }
         let kind = cursor.next(cv: pattern.cv, model: pattern.model)
 
@@ -462,11 +440,15 @@ final class LaneEstimator {
         plan: FramePlan,
         holdSeconds: CFTimeInterval
     ) {
+#if DEBUG
+        let dbgT0 = CACurrentMediaTime()
+        defer { DebugTiming.record(plan.runModel ? "lane.MODEL.total" : "lane.CV.total", (CACurrentMediaTime() - dbgT0) * 1000) }
+#endif
         if stateOrientation != orientation {
             state = nil
             anchor = nil
             pendingJumps = 0
-            stableRuns = 0
+            setSteady(false, now: now)
             roadFarY = nil
             modelFrameCount = 0
             probeCount = 0
@@ -514,8 +496,14 @@ final class LaneEstimator {
                     && probeCount < LaneTuning.maxDashProbes && modelFrameCount % 5 == 0
                 if probe { probeCount += 1 }
                 let rect = proposeRect(srcW: srcW, srcH: srcH, landscape: landscape, probe: probe)
-                if let out = detector.infer(upright: upright, srcH: srcH, rect: rect,
-                                            orientation: orientation, now: now) {
+#if DEBUG
+                let dbgI0 = CACurrentMediaTime()
+#endif
+                let inferred = detector.infer(upright: upright, srcH: srcH, rect: rect, orientation: orientation, now: now)
+#if DEBUG
+                DebugTiming.record("lane.infer(render+predict+read)", (CACurrentMediaTime() - dbgI0) * 1000)
+#endif
+                if let out = inferred {
                     dbgModelNote = String(format: "rect=%.0f,%.0f,%.0f,%.0f pos=%.4f%@", rect.minX, rect.minY, rect.width, rect.height,
                                           out.positiveRatio, probe ? " PROBE" : "")
                     if out.looksSane {
@@ -764,7 +752,7 @@ final class LaneEstimator {
             confidence = max(1, min(100, Int((score * 100).rounded())))
 
             let steady = (source == .hybrid || source == .model) && confidence >= 75 && s.jitter < 0.05
-            if steady { stableRuns += 1 } else { stableRuns = 0 }
+            setSteady(steady, now: now)
         } else if plan.useSensor, let ns = cal.nearStart(), cal.horizonReady, let vpxFrac = cal.vanishingXFraction() {
             // Không thấy vạch: dựng làn từ hai điểm bắt đầu làn + điểm hội tụ đã học (độ tin cậy thấp: không đủ để vẽ / cảnh báo)
             xL = CGFloat(ns.left) * srcW
@@ -774,7 +762,7 @@ final class LaneEstimator {
             kR = (xR - vpx) / denomPx
             source = .learned
             confidence = egoSpeedMps >= 8 ? 30 : 10
-            stableRuns = 0
+            setSteady(false, now: now)
         } else if plan.useSensor {
             // Không có vạch: hành lang suy ra từ hình học (nửa làn / độ cao camera) + cảm biến
             let half = fallbackHalfWidthMeters * denomPx / camH * widthScale
@@ -790,10 +778,10 @@ final class LaneEstimator {
             } else {
                 confidence = 5
             }
-            stableRuns = 0
+            setSteady(false, now: now)
         } else {
             // Model thuần: không thấy vạch thì không có làn (không đoán bằng quỹ đạo)
-            stableRuns = 0
+            setSteady(false, now: now)
             if LaneTuning.debugLog {
                 print(String(format: "[LaneDbg] %@ %@ H=%.0f hor=%.0f dash=%.2f %@ healthy=%d pts=%d L=%d R=%d wScale=%.2f => NO LANE",
                              landscape ? "LAND" : "PORT", plan.runModel ? "MODEL" : "CV", Double(srcH), Double(horizonY),
@@ -802,18 +790,14 @@ final class LaneEstimator {
             }
             lock.lock()
             latest = nil
-            _stableBoost = 0
             lock.unlock()
             return
         }
-
-        let boost: Double = stableRuns >= 20 ? 0.75 : (stableRuns >= 8 ? 0.5 : 0)
 
         let corridorVersion: Int
         lock.lock()
         version += 1
         corridorVersion = version
-        _stableBoost = boost
         lock.unlock()
 
         let farY: CGFloat = LaneTuning.clipOverlayToRoadExtent

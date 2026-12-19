@@ -131,7 +131,14 @@ final class LaneModelDetector {
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
         ciContext.render(placed.composited(over: black), to: buf, bounds: full, colorSpace: rgb)
 
-        guard let out = try? predict(buffer: buf),
+#if DEBUG
+        let dbgP0 = CACurrentMediaTime()
+#endif
+        let predicted = try? predict(buffer: buf)
+#if DEBUG
+        DebugTiming.record("lane.predict(CoreML)", (CACurrentMediaTime() - dbgP0) * 1000)
+#endif
+        guard let out = predicted,
               let lane = readMask(out.featureValue(for: laneOutputName), into: &laneStorage) else { return nil }
 
         // Hệ quy chiếu ảo phủ cả đầu vào model
@@ -200,6 +207,9 @@ final class LaneModelDetector {
             model = m
             inputBuffer = created
             isAvailable = true
+            if LaneTuning.printComputePlan {
+                ComputePlanReport.run(modelURL: url, units: cfg.computeUnits)
+            }
             print("✅ [LaneModel] \(modelName): vào \(inW)x\(inH), lane '\(laneOutputName)', road '\(roadOutputName ?? "không có")'")
         } catch {
             print("⚠️ [LaneModel] Nạp \(modelName) lỗi: \(error)")

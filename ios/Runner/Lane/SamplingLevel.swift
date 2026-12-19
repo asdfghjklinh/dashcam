@@ -5,9 +5,6 @@ import CoreML
 
 /// Tham số thử nghiệm nhận diện làn (đổi lúc chạy / biên dịch tuỳ ý)
 enum LaneTuning {
-    /// Làn ổn định lâu thì tự giảm số frame model trong mẫu (cv:model) để rẻ hơn. Chỉ áp dụng khi cả cv > 0 và model > 0.
-    static var adaptiveStability = true
-
     /// Chân trời từ độ nghiêng điện thoại (gia tốc kế/con quay) khi chưa học xong chân trời của cảnh.
     static var useIMUHorizon = true
 
@@ -45,7 +42,10 @@ enum LaneTuning {
 
     /// Nhân phần cứng cho model làn (CoreML). Mặc định Neural Engine (+CPU): thường tiết kiệm điện / ít nóng nhất cho mạng tích chập fp16
     /// và không tranh GPU với overlay Metal, bộ mã hoá video và detector xe (TFLite Metal delegate). Đổi để A/B trên máy thật.
-    static var modelCompute: LaneComputeChoice = .neuralEngine
+    static var modelCompute: LaneComputeChoice = .all
+
+    /// In 1 lần khi nạp model: từng lớp chạy trên CPU/GPU/ANE (MLComputePlan, iOS 17.4+). Xem ComputePlanReport.swift. Tắt khi phát hành.
+    static var printComputePlan = true
 
     /// Lưu dữ liệu học chân trời / táp lô vào UserDefaults để lần sau không phải học lại
     static var persistCalibration = true
@@ -115,17 +115,10 @@ enum SamplingLevel: String, CaseIterable {
         }
     }
 
-    /// Giá trị giữa vùng: 14 / 32 / 50 / 68 / 86
-    var defaultPercent: Double {
-        (percentBand.lowerBound + percentBand.upperBound) / 2
-    }
-
-    /// Dart có thể gửi % cụ thể để nâng / hạ tải, nhưng luôn bị giữ trong vùng của mức đã chọn.
-    func clampedPercent(_ requested: Double?) -> Double {
-        guard self != .turnOff else { return 0 }
-        guard let r = requested, r.isFinite else { return defaultPercent }
-        return min(max(r, percentBand.lowerBound), percentBand.upperBound)
-    }
+    /// Điểm dưới / giữa / trên của vùng: 5/23/41/59/77, 14/32/50/68/86, 23/41/59/77/95
+    var lowPercent: Double { percentBand.lowerBound }
+    var midPercent: Double { (percentBand.lowerBound + percentBand.upperBound) / 2 }
+    var highPercent: Double { percentBand.upperBound }
 
     // MARK: Mẫu xen kẽ CV : model (CHỈ cho nhận diện làn)
 
@@ -200,8 +193,7 @@ struct FractionSampler {
     }
 }
 
-/// Hạ mức khi máy nóng / Low Power Mode để chuyến đi dài không làm máy quá tải. Đọc trạng thái hệ thống mỗi 5 giây.
-/// Có thể tắt (`nativeAutoThrottle = false`) khi tầng Dart đã tự điều phối tải.
+/// Đọc trạng thái nhiệt / Low Power Mode của hệ thống (làm tươi mỗi 5 giây) để quyết định có "quá nóng" không.
 final class PowerGovernor {
     private var cachedAt: TimeInterval = 0
     private var thermal: ProcessInfo.ThermalState = .nominal
@@ -214,36 +206,9 @@ final class PowerGovernor {
         lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
-    func isCritical(now: TimeInterval) -> Bool {
+    /// Máy quá nóng (serious / critical), hoặc đang bật Low Power Mode (nếu `LoadPolicy.lowPowerModeCountsAsHot`)
+    func isHot(now: TimeInterval) -> Bool {
         refresh(now: now)
-        return thermal == .critical
-    }
-
-    func isLowPower(now: TimeInterval) -> Bool {
-        refresh(now: now)
-        return lowPower
-    }
-
-    func effective(_ level: SamplingLevel, now: TimeInterval) -> SamplingLevel {
-        refresh(now: now)
-        guard level != .turnOff else { return .turnOff }
-        var l = level
-        switch thermal {
-        case .serious:  l = l.lowered(by: 1)
-        case .critical: l = .veryLow
-        default: break
-        }
-        if lowPower { l = l.lowered(by: 1) }
-        return l
-    }
-
-    /// % frame được xử lý: giá trị Dart yêu cầu (kẹp trong vùng của mức), hoặc giữa vùng của mức đã hạ do nhiệt / pin.
-    func effectivePercent(level: SamplingLevel,
-                          requested: Double?,
-                          autoThrottle: Bool,
-                          now: TimeInterval) -> Double {
-        guard level != .turnOff else { return 0 }
-        let eff = autoThrottle ? effective(level, now: now) : level
-        return eff == level ? level.clampedPercent(requested) : eff.defaultPercent
+        return thermal == .serious || thermal == .critical || (LoadPolicy.lowPowerModeCountsAsHot && lowPower)
     }
 }
