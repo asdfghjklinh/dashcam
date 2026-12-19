@@ -101,11 +101,11 @@ abstract class AppLocalizations {
   /// **'Media Gallery'**
   String get appTitle;
 
-  /// No description provided for @settingsTitle.
+  /// No description provided for @appLanguage.
   ///
   /// In en, this message translates to:
-  /// **'Settings'**
-  String get settingsTitle;
+  /// **'App Language'**
+  String get appLanguage;
 
   /// No description provided for @darkModeLabel.
   ///

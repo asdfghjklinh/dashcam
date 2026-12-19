@@ -13,7 +13,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'Media Gallery';
 
   @override
-  String get settingsTitle => 'Settings';
+  String get appLanguage => 'App Language';
 
   @override
   String get darkModeLabel => 'Dark mode';

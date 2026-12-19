@@ -13,7 +13,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get appTitle => 'Thư viện Media';
 
   @override
-  String get settingsTitle => 'Cài đặt';
+  String get appLanguage => 'Ngôn ngữ ứng dụng';
 
   @override
   String get darkModeLabel => 'Chế độ tối';

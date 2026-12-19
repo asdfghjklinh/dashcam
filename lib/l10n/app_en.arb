@@ -4,7 +4,7 @@
   "@appTitle": {
     "description": "Application title"
   },
-  "settingsTitle": "Settings",
+  "appLanguage": "App Language",
   "darkModeLabel": "Dark mode",
   "greeting": "Hello, {userName}!",
   "@greeting": {

@@ -33,7 +33,7 @@ class ScreenSettings extends StatelessWidget {
                   builder: (context, _) {
                     final l10n = AppLocalizations.of(context);
                     return ListTile(
-                      title: Text(l10n.settingsTitle), // hoặc nhãn ngôn ngữ trong .arb của bạn
+                      title: Text(l10n.appLanguage), // hoặc nhãn ngôn ngữ trong .arb của bạn
                       trailing: WidgetRotatedDropdown<AppLanguage>(
                         value: AppSet.language,
                         items: AppLanguage.values,
