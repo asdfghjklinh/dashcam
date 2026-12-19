@@ -10,7 +10,7 @@ import Foundation
 final class ZDebugLogger {
     static let shared = ZDebugLogger()
     private let fileName = "z_debug_ios.log"
-    private let separator = "|||"
+    private let separator = "・"
     private let queue = DispatchQueue(label: "com.example.app.zdebug.ios.file", qos: .utility)
 
     private let vnLogTimeFormatter: DateFormatter = {
@@ -31,7 +31,7 @@ final class ZDebugLogger {
 
     func append(_ message: Any, file: String = #fileID, line: Int = #line) {
         let fileNameOnly = file.split(separator: "/").last.map(String.init) ?? file
-        let displayLine = "[iOS]\(fileNameOnly):\(line) => \(message)"
+        let displayLine = "\(fileNameOnly):\(line) => \(message)"
         print(displayLine)
 
         let nowIso = vnLogTimeFormatter.string(from: Date())

@@ -18,14 +18,23 @@ class ZDebugSection extends StatefulWidget {
 }
 
 class _ZDebugSectionState extends State<ZDebugSection> {
+  static const String _emptyLogMessage = '(Chưa có log)';
+
   String _logContent = '';
   bool _isLoading = false;
   final ScrollController _scrollController = ScrollController();
 
+  late final List<({String label, Future<String> Function() loader})>
+  _logActions = [
+    (label: 'Text', loader: DebugProvider.instance.readLogOnlyText),
+    (label: 'Time', loader: DebugProvider.instance.readLogOnlyTime),
+    (label: 'Full', loader: DebugProvider.instance.readLogFullLine),
+  ];
+
   @override
   void initState() {
     super.initState();
-    _readLogOnlyText();
+    _loadLog(DebugProvider.instance.readLogOnlyText);
   }
 
   @override
@@ -34,44 +43,16 @@ class _ZDebugSectionState extends State<ZDebugSection> {
     super.dispose();
   }
 
-  Future<void> _readLogFullLine() async {
+  Future<void> _loadLog(Future<String> Function() reader) async {
     setState(() => _isLoading = true);
-    final content = await DebugProvider.instance.readLogFullLine();
+    final content = await reader();
     if (!mounted) return;
-    setState(() {
-      _logContent = content.isEmpty ? '(Chưa có log)' : content;
-      _isLoading = false;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      }
-    });
-  }
 
-  Future<void> _readLogOnlyTime() async {
-    setState(() => _isLoading = true);
-    final content = await DebugProvider.instance.readLogOnlyTime();
-    if (!mounted) return;
     setState(() {
-      _logContent = content.isEmpty ? '(Chưa có log)' : content;
+      _logContent = content.isEmpty ? _emptyLogMessage : content;
       _isLoading = false;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      }
-    });
-  }
 
-  Future<void> _readLogOnlyText() async {
-    setState(() => _isLoading = true);
-    final content = await DebugProvider.instance.readLogOnlyText();
-    if (!mounted) return;
-    setState(() {
-      _logContent = content.isEmpty ? '(Chưa có log)' : content;
-      _isLoading = false;
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
@@ -83,8 +64,9 @@ class _ZDebugSectionState extends State<ZDebugSection> {
     setState(() => _isLoading = true);
     await DebugProvider.instance.deleteLogs();
     if (!mounted) return;
+
     setState(() {
-      _logContent = '(Chưa có log)';
+      _logContent = _emptyLogMessage;
       _isLoading = false;
     });
   }
@@ -92,6 +74,7 @@ class _ZDebugSectionState extends State<ZDebugSection> {
   Future<void> _copyLog() async {
     await Clipboard.setData(ClipboardData(text: _logContent));
     if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Đã copy log vào clipboard')),
     );
@@ -108,24 +91,13 @@ class _ZDebugSectionState extends State<ZDebugSection> {
       children: [
         Row(
           children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _isLoading ? null : _readLogOnlyText,
-                label: const Text('Text'),
+            for (final action in _logActions)
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isLoading ? null : () => _loadLog(action.loader),
+                  label: Text(action.label),
+                ),
               ),
-            ),
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _isLoading ? null : _readLogOnlyTime,
-                label: const Text('Time'),
-              ),
-            ),
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _isLoading ? null : _readLogFullLine,
-                label: const Text('Full'),
-              ),
-            ),
             IconButton(
               onPressed: _copyLog,
               tooltip: 'Copy log',

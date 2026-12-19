@@ -63,11 +63,11 @@ class DebugProvider {
   static const String _iosLogFileName = 'z_debug_ios.log';
 
   // Tên file tổng hợp đúng theo yêu cầu
-  static const String _summaryFullLine = 'z_debug_sumary_full_line.log';
-  static const String _summaryOnlyTime = 'z_debug_sumary_only_time.log';
-  static const String _summaryOnlyText = 'z_debug_sumary_only_text.log';
+  static const String _summaryFullLine = 'z_debug_summary_full_line.log';
+  static const String _summaryOnlyTime = 'z_debug_summary_only_time.log';
+  static const String _summaryOnlyText = 'z_debug_summary_only_text.log';
 
-  static const String _separator = '|||';
+  static const String _separator = '・';
 
   Directory? _docDir;
   Future<void> _writeQueue = Future.value();
@@ -115,7 +115,7 @@ class DebugProvider {
   void logDart(Object? message) {
     if (!kDebugLogFile) return;
     final location = _extractDartLocation(StackTrace.current);
-    final rawLine = '[DAT]$location => ${message ?? ''}';
+    final rawLine = '$location => ${message ?? ''}';
 
     if (kDebugMode) {
       debugPrint(rawLine);
