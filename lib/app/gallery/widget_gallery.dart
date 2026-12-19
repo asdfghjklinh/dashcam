@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:dashcam/core_link/z_debug/debug_screen.dart';
-import 'package:dashcam/core_link/z_debug/debug_provider.dart';
 import 'package:dashcam/app/settings/provider_settings.dart';
 import 'package:dashcam/core_link/services/service_mng_thumbnail.dart';
 
@@ -313,12 +311,6 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               },
             ),
           ),
-          if (kDebugLogFile)
-            const Flexible(
-              child: SingleChildScrollView(
-                child: ZDebugSection(maxHeight: 220),
-              ),
-            ),
         ],
       ),
     );

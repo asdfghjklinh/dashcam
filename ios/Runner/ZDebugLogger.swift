@@ -13,9 +13,11 @@ final class ZDebugLogger {
     private let separator = "|||"
     private let queue = DispatchQueue(label: "com.example.app.zdebug.ios.file", qos: .utility)
 
-    private let isoFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    private let vnLogTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"
         return formatter
     }()
 
@@ -32,7 +34,7 @@ final class ZDebugLogger {
         let displayLine = "[iOS]\(fileNameOnly):\(line) => \(message)"
         print(displayLine)
 
-        let nowIso = isoFormatter.string(from: Date())
+        let nowIso = vnLogTimeFormatter.string(from: Date())
         let storedLine = "\(nowIso)\(separator)\(displayLine)\n"
 
         guard let url = logFileURL,

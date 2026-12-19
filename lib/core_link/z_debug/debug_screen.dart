@@ -9,11 +9,9 @@ class ZDebugSection extends StatefulWidget {
   const ZDebugSection({
     super.key,
     this.title = 'Debug Log',
-    this.maxHeight = 320,
   });
 
   final String title;
-  final double maxHeight;
 
   @override
   State<ZDebugSection> createState() => _ZDebugSectionState();
@@ -27,7 +25,7 @@ class _ZDebugSectionState extends State<ZDebugSection> {
   @override
   void initState() {
     super.initState();
-    _readLog();
+    _readLogOnlyText();
   }
 
   @override
@@ -36,9 +34,39 @@ class _ZDebugSectionState extends State<ZDebugSection> {
     super.dispose();
   }
 
-  Future<void> _readLog() async {
+  Future<void> _readLogFullLine() async {
     setState(() => _isLoading = true);
-    final content = await DebugProvider.instance.readLogs();
+    final content = await DebugProvider.instance.readLogFullLine();
+    if (!mounted) return;
+    setState(() {
+      _logContent = content.isEmpty ? '(Chưa có log)' : content;
+      _isLoading = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _readLogOnlyTime() async {
+    setState(() => _isLoading = true);
+    final content = await DebugProvider.instance.readLogOnlyTime();
+    if (!mounted) return;
+    setState(() {
+      _logContent = content.isEmpty ? '(Chưa có log)' : content;
+      _isLoading = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _readLogOnlyText() async {
+    setState(() => _isLoading = true);
+    final content = await DebugProvider.instance.readLogOnlyText();
     if (!mounted) return;
     setState(() {
       _logContent = content.isEmpty ? '(Chưa có log)' : content;
@@ -75,75 +103,62 @@ class _ZDebugSectionState extends State<ZDebugSection> {
       return const SizedBox.shrink();
     }
 
-    return Card(
-      margin: const EdgeInsets.all(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: _copyLog,
-                  tooltip: 'Copy log',
-                  icon: const Icon(Icons.copy, size: 20),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isLoading ? null : _readLog,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Read Log'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isLoading ? null : _deleteLog,
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete Log'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              height: widget.maxHeight,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF111318),
-                borderRadius: BorderRadius.circular(8),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _isLoading ? null : _readLogOnlyText,
+                label: const Text('Text'),
               ),
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : SingleChildScrollView(
-                controller: _scrollController,
-                child: SelectableText(
-                  _logContent,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: Color(0xFFE5E7EB),
-                  ),
-                ),
+            ),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _isLoading ? null : _readLogOnlyTime,
+                label: const Text('Time'),
+              ),
+            ),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _isLoading ? null : _readLogFullLine,
+                label: const Text('Full'),
+              ),
+            ),
+            IconButton(
+              onPressed: _copyLog,
+              tooltip: 'Copy log',
+              icon: const Icon(Icons.copy, size: 20),
+            ),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _isLoading ? null : _deleteLog,
+                label: const Text('Delete'),
               ),
             ),
           ],
         ),
-      ),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : SingleChildScrollView(
+            controller: _scrollController,
+            child: SelectableText(
+              _logContent,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
