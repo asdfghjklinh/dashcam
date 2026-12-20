@@ -24,6 +24,8 @@ import UIKit
 //       (fps áp ngay; bitrate áp ở lần bắt đầu ghi kế tiếp)
 //   laneRunPattern: chuỗi "cv:model" ghi đè mẫu xen kẽ của mức (SamplingLevel.laneRunPattern). 0:1 = chỉ model, 1:0 = chỉ CV,
 //       5:5 = 5 frame CV rồi 5 frame model, 1:9, 8:4 ... (tổng số frame làn vẫn theo aiDetectLane + performanceMode)
+//   measureCompute: true = đo lại nhân CoreML tốt nhất cho model làn ngay (ComputeAutoTuner; gửi true MỘT lần khi người dùng bấm nút đo,
+//       muốn đo lần nữa phải gửi false / null rồi true). false = không tự đo. Không gửi: tự đo lần đầu / sau khi iOS nâng cấp.
 //   detectScheduleMode: "staggered" (mặc định, xen kẽ lệch pha) | "synchronized" (chạy chung frame) | "natural" (không điều phối).
 //       Chỉ có tác dụng khi cả nhận diện xe và làn đều bật.
 
@@ -53,6 +55,7 @@ struct DashcamRuntimeSettings {
     var laneRunPattern: String? = nil
     var performanceMode: String? = nil
     var detectScheduleMode: String? = nil
+    var measureCompute: Bool? = nil
 }
 
 class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
@@ -130,12 +133,21 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         // Nhân CoreML cho model làn: dùng kết quả đã lưu (nếu iOS không đổi), nếu không thì ComputeAutoTuner sẽ đo khi cần
         ComputeAutoTuner.bootstrap()
-        ComputeAutoTuner.shouldYield = { [weak self] in self?.isRecording ?? false }
         ComputeAutoTuner.onChoiceChanged = { [weak self] in self?.laneEstimator.reloadModel() }
 
         setupSensorsAndGPS()
         refreshDerivedSettings()
         startStatusLog()
+    }
+
+    // MARK: - Điều kiện đo nhân CoreML
+
+    /// Báo ComputeAutoTuner điều kiện hiện tại (đang ghi hình + tần suất lấy mẫu + độ phân giải): đổi giữa lúc đo thì đo lại từ đầu
+    private func publishTuneConditions() {
+        let s = settings
+        let sampling = [s.aiDetectCar.rawValue, s.aiDetectLane.rawValue, s.performanceMode ?? "", s.laneRunPattern ?? "",
+                        s.detectScheduleMode ?? "", s.resolution].joined(separator: "|")
+        ComputeAutoTuner.updateConditions(recording: isRecording, sampling: sampling)
     }
 
     // MARK: - fps camera + log nhiệt
@@ -240,7 +252,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         detectMng.mode = DetectMng.Mode(dartKey: settings.detectScheduleMode)
         performanceMode = PerformanceMode(dartKey: settings.performanceMode)
         applyFrameRate()
-        if needsLaneDetection { ComputeAutoTuner.startIfNeeded() }      // Chỉ đo nhân CoreML khi thật sự dùng model làn
+        publishTuneConditions()
+        if needsLaneDetection || ComputeAutoTuner.isForced { ComputeAutoTuner.startIfNeeded() }      // Đo nhân CoreML khi dùng model làn (hoặc Dart yêu cầu)
         if !needsLaneDetection { cachedLaneShape = nil }
         if !needsCarDetection { threatAnalyzer.reset() }
     }
@@ -263,6 +276,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let v = args["aiDetectLane"] as? String { settings.aiDetectLane = SamplingLevel(dartKey: v) }
         if let v = args["showLaneBounding"] as? Bool { settings.showLaneBounding = v }
         if args.keys.contains("performanceMode") { settings.performanceMode = args["performanceMode"] as? String }
+        if args.keys.contains("measureCompute") {
+            let previous = settings.measureCompute
+            settings.measureCompute = args["measureCompute"] as? Bool
+            ComputeAutoTuner.applyDartRequest(settings.measureCompute, previous: previous)
+        }
         if args.keys.contains("laneRunPattern") { settings.laneRunPattern = args["laneRunPattern"] as? String }
         if args.keys.contains("detectScheduleMode") { settings.detectScheduleMode = args["detectScheduleMode"] as? String }
 
@@ -620,6 +638,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         if success {
             isRecording = true
+            publishTuneConditions()                                   // Đang đo nhân CoreML: bỏ dữ liệu, đo lại khi đang ghi hình (bộ đo nhanh)
+            if needsLaneDetection || ComputeAutoTuner.isForced { ComputeAutoTuner.startIfNeeded() }
             zLog("🎬 [CameraNativeManager] Bắt đầu ghi hình thành công: \(filePath)")
         } else {
             lockedRecordingOverlayOrientation = nil
@@ -631,10 +651,10 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func stopRecording(completion: @escaping (Bool) -> Void) {
         isRecording = false
         lockedRecordingOverlayOrientation = nil
+        publishTuneConditions()
 
-        videoEncoder.stopRecording { [weak self] success in
+        videoEncoder.stopRecording { success in
             zLog(success ? "✅ [CameraNativeManager] Dừng ghi hình thành công" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
-            if self?.needsLaneDetection == true { ComputeAutoTuner.startIfNeeded() }      // Đo nhân CoreML bị hoãn vì đang ghi hình
             completion(success)
         }
     }
@@ -658,6 +678,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         // 0. Điều phối: frame này chạy nhận diện xe, làn, cả hai, hay không cái nào (xen kẽ, lệch pha)
         let schedule = scheduleDetection(carOn: carOn, laneOn: laneOn, egoSpeedMps: egoSpeedMps, now: now)
+        LiveLoadMeter.noteFrame(runCar: carOn && schedule.runCar)      // Chỉ ghi khi ComputeAutoTuner đang đo
 
         // 1. Làn đường lai (model CoreML + CV + quỹ đạo)
         if laneOn && schedule.runLane {

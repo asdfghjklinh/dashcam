@@ -451,7 +451,11 @@ class TFLiteDetector {
     private func runInference(on pixelBuffer: CVPixelBuffer, orientation: AVCaptureVideoOrientation) {
         guard let interpreter = interpreter else { return }
         let dbgT0 = CACurrentMediaTime()
-        defer { DebugTiming.record("car.total", (CACurrentMediaTime() - dbgT0) * 1000) }
+        defer {
+            let ms = (CACurrentMediaTime() - dbgT0) * 1000
+            DebugTiming.record("car.total", ms)
+            LiveLoadMeter.noteCarMs(ms)
+        }
 
         if orientation != lastOrientation {
             tracker.reset()
