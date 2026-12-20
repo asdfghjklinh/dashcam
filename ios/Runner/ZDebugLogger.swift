@@ -4,7 +4,7 @@
 //
 //
 
-#if DEBUG_LOG_FILE
+#if DEBUG_LOG_FILE_
 import Foundation
 
 final class ZDebugLogger {
@@ -57,4 +57,6 @@ final class ZDebugLogger {
 func zLog(_ message: Any, file: String = #fileID, line: Int = #line) {
     ZDebugLogger.shared.append(message, file: file, line: line)
 }
+#else
+@inline(__always) func zLog(_ message: Any, file: String = "", line: Int = 0) {}
 #endif

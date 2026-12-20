@@ -131,13 +131,9 @@ final class LaneModelDetector {
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: full)
         ciContext.render(placed.composited(over: black), to: buf, bounds: full, colorSpace: rgb)
 
-#if DEBUG
         let dbgP0 = CACurrentMediaTime()
-#endif
         let predicted = try? predict(buffer: buf)
-#if DEBUG
         DebugTiming.record("lane.predict(CoreML)", (CACurrentMediaTime() - dbgP0) * 1000)
-#endif
         guard let out = predicted,
               let lane = readMask(out.featureValue(for: laneOutputName), into: &laneStorage) else { return nil }
 
@@ -170,7 +166,7 @@ final class LaneModelDetector {
         loadAttempted = true
 
         guard let url = Bundle.main.url(forResource: modelName, withExtension: "mlmodelc") else {
-            print("⚠️ [LaneModel] Không thấy \(modelName).mlmodelc trong bundle")
+            zLog("⚠️ [LaneModel] Không thấy \(modelName).mlmodelc trong bundle")
             return
         }
 
@@ -181,7 +177,7 @@ final class LaneModelDetector {
 
             guard let inDesc = m.modelDescription.inputDescriptionsByName.values.first(where: { $0.type == .image }),
                   let imageC = inDesc.imageConstraint else {
-                print("⚠️ [LaneModel] \(modelName): không có đầu vào dạng ảnh")
+                zLog("⚠️ [LaneModel] \(modelName): không có đầu vào dạng ảnh")
                 return
             }
 
@@ -189,7 +185,7 @@ final class LaneModelDetector {
                 $0.type == .image || $0.type == .multiArray
             }
             guard let laneDesc = outputs.first(where: { $0.name.lowercased().contains("lane") }) ?? outputs.first else {
-                print("⚠️ [LaneModel] \(modelName): không có đầu ra ảnh/multiarray")
+                zLog("⚠️ [LaneModel] \(modelName): không có đầu ra ảnh/multiarray")
                 return
             }
 
@@ -210,9 +206,9 @@ final class LaneModelDetector {
             if LaneTuning.printComputePlan {
                 ComputePlanReport.run(modelURL: url, units: cfg.computeUnits)
             }
-            print("✅ [LaneModel] \(modelName): vào \(inW)x\(inH), lane '\(laneOutputName)', road '\(roadOutputName ?? "không có")'")
+            zLog("✅ [LaneModel] \(modelName): vào \(inW)x\(inH), lane '\(laneOutputName)', road '\(roadOutputName ?? "không có")'")
         } catch {
-            print("⚠️ [LaneModel] Nạp \(modelName) lỗi: \(error)")
+            zLog("⚠️ [LaneModel] Nạp \(modelName) lỗi: \(error)")
         }
     }
 

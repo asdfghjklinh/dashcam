@@ -351,7 +351,7 @@ class TFLiteDetector {
 
     private func setupTFLiteDynamic() {
         guard let modelPath = Bundle.main.path(forResource: "efficientdet_lite0", ofType: "tflite") else {
-            print("⚠️ [TFLite] Không tìm thấy file efficientdet_lite0.tflite")
+            zLog("⚠️ [TFLite] Không tìm thấy file efficientdet_lite0.tflite")
             return
         }
 
@@ -371,7 +371,7 @@ class TFLiteDetector {
             interpreter = try Interpreter(modelPath: modelPath, options: options, delegates: delegates)
             try interpreter?.allocateTensors()
         } catch {
-            print("❌ [TFLite] Lỗi khởi tạo Interpreter: \(error)")
+            zLog("❌ [TFLite] Lỗi khởi tạo Interpreter: \(error)")
         }
     }
 
@@ -450,10 +450,8 @@ class TFLiteDetector {
 
     private func runInference(on pixelBuffer: CVPixelBuffer, orientation: AVCaptureVideoOrientation) {
         guard let interpreter = interpreter else { return }
-#if DEBUG
         let dbgT0 = CACurrentMediaTime()
         defer { DebugTiming.record("car.total", (CACurrentMediaTime() - dbgT0) * 1000) }
-#endif
 
         if orientation != lastOrientation {
             tracker.reset()
@@ -468,13 +466,9 @@ class TFLiteDetector {
 
         do {
             try interpreter.copy(prepared.data, toInputAt: 0)
-#if DEBUG
             let dbgV0 = CACurrentMediaTime()
-#endif
             try interpreter.invoke()
-#if DEBUG
             DebugTiming.record("car.invoke(TFLite)", (CACurrentMediaTime() - dbgV0) * 1000)
-#endif
             guard interpreter.outputTensorCount >= 2 else { return }
 
             let scores = try interpreter.output(at: 0).data
@@ -490,7 +484,7 @@ class TFLiteDetector {
             )
             onObjectsDetected?(tracked, orientation)
         } catch {
-            print("❌ [TFLite] Lỗi Invoke: \(error)")
+            zLog("❌ [TFLite] Lỗi Invoke: \(error)")
         }
     }
 

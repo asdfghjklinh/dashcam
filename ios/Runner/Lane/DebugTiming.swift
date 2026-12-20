@@ -2,15 +2,15 @@
 import Foundation
 import QuartzCore
 
-/// Đo thời gian các bước nặng (chỉ bản DEBUG; Release là hàm rỗng, không tốn gì).
-/// Mỗi 5 giây in: số lần, trung bình, lớn nhất (ms) của từng mục. Từ đó suy ra trần tần suất: 1000 / trung bình (lần/giây).
+/// Đo thời gian các bước nặng. Mỗi 5 giây ghi 1 dòng (zLog -> file + console): số lần, trung bình, lớn nhất (ms) của từng mục.
+/// Trần tần suất của một bước = 1000 / trung bình (lần/giây). Tắt bằng LaneTuning.timingLog = false (khi đó hàm gần như rỗng).
 enum DebugTiming {
-#if DEBUG
     private static let lock = NSLock()
     private static var stats: [String: (n: Int, sum: Double, max: Double)] = [:]
     private static var lastPrint = CACurrentMediaTime()
 
     static func record(_ name: String, _ ms: Double) {
+        guard LaneTuning.timingLog else { return }
         lock.lock()
         var s = stats[name] ?? (0, 0, 0)
         s.n += 1
@@ -28,10 +28,6 @@ enum DebugTiming {
             stats.removeAll()
         }
         lock.unlock()
-//        if let o = out { print("[Timing] " + o) }
         if let o = out { zLog("[Timing] " + o) }
     }
-#else
-    @inline(__always) static func record(_ name: String, _ ms: Double) {}
-#endif
 }

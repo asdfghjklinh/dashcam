@@ -21,6 +21,7 @@
 		EB61EDAA30D693990080981B /* DebugTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB61EDA930D693990080981B /* DebugTiming.swift */; };
 		EB61EDAC30D6DEAA0080981B /* ComputePlanReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB61EDAB30D6DEAA0080981B /* ComputePlanReport.swift */; };
 		EB79020D30C4065200084651 /* ZDebugLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB79020C30C4065200084651 /* ZDebugLogger.swift */; };
+		EB9B478130D78E2A00E87F6B /* ComputeAutoTuner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9B478030D78E2A00E87F6B /* ComputeAutoTuner.swift */; };
 		EBBDCAA5304AC2B900CD7955 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */; };
 		EBBDCAA7304AC35B00CD7955 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */; };
 		EBC95E9830489B5900437BC1 /* MetalVideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */; };
@@ -88,6 +89,7 @@
 		EB61EDA930D693990080981B /* DebugTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugTiming.swift; sourceTree = "<group>"; };
 		EB61EDAB30D6DEAA0080981B /* ComputePlanReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputePlanReport.swift; sourceTree = "<group>"; };
 		EB79020C30C4065200084651 /* ZDebugLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZDebugLogger.swift; sourceTree = "<group>"; };
+		EB9B478030D78E2A00E87F6B /* ComputeAutoTuner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputeAutoTuner.swift; sourceTree = "<group>"; };
 		EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNativeManager.swift; sourceTree = "<group>"; };
@@ -218,6 +220,7 @@
 			children = (
 				EB61EDA930D693990080981B /* DebugTiming.swift */,
 				EB61EDAB30D6DEAA0080981B /* ComputePlanReport.swift */,
+				EB9B478030D78E2A00E87F6B /* ComputeAutoTuner.swift */,
 				EBD71B4230D28FB70082AFBE /* LaneNetLandscape.mlpackage */,
 				EBD71B3630D28E780082AFBE /* FrameGeometry.swift */,
 				EB61EDA730D626F40080981B /* LoadPolicy.swift */,
@@ -476,6 +479,7 @@
 				EB50FCF330D43F8D0033340A /* DetectMng.swift in Sources */,
 				EBD71B3C30D28E780082AFBE /* FrameGeometry.swift in Sources */,
 				EBD71B3D30D28E780082AFBE /* SceneCalibrator.swift in Sources */,
+				EB9B478130D78E2A00E87F6B /* ComputeAutoTuner.swift in Sources */,
 				EB61EDAC30D6DEAA0080981B /* ComputePlanReport.swift in Sources */,
 				EBD71B3E30D28E780082AFBE /* VehicleThreatAnalyzer.swift in Sources */,
 				EBD71B3F30D28E780082AFBE /* LaneEstimator.swift in Sources */,

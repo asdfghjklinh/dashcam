@@ -174,7 +174,7 @@ final class LaneEstimator {
     // Chỉ dùng ở luồng camera (hàm process)
     private var cursor = PatternCursor()
 
-    private let detector = LaneModelDetector(modelName: "LaneNetLandscape")
+    private let detector = LaneModelDetector(modelName: LaneTuning.modelName)
     private let calibPortrait = SceneCalibrator(orientationClass: "portrait")
     private let calibLandscape = SceneCalibrator(orientationClass: "landscape")
 
@@ -300,6 +300,11 @@ final class LaneEstimator {
                 }
             }
         }
+    }
+
+    /// Giải phóng model để lần dùng kế tiếp nạp lại theo `LaneTuning.modelCompute` (gọi khi ComputeAutoTuner đổi nhân)
+    func reloadModel() {
+        queue.async { [weak self] in self?.detector.unload() }
     }
 
     /// Ghi đè `SamplingLevel.laneRunPattern` lúc chạy (vd "8:4"); nil = dùng mẫu của mức.
@@ -440,10 +445,8 @@ final class LaneEstimator {
         plan: FramePlan,
         holdSeconds: CFTimeInterval
     ) {
-#if DEBUG
         let dbgT0 = CACurrentMediaTime()
         defer { DebugTiming.record(plan.runModel ? "lane.MODEL.total" : "lane.CV.total", (CACurrentMediaTime() - dbgT0) * 1000) }
-#endif
         if stateOrientation != orientation {
             state = nil
             anchor = nil
@@ -488,7 +491,9 @@ final class LaneEstimator {
 
         // 2. Frame model: CV đề xuất hình chữ nhật -> model
         var modelOut: LaneModelOutput?
-        if plan.runModel {
+        if plan.runModel && ComputeAutoTuner.isRunning {
+            // Đang đo chọn nhân CoreML: tạm không chạy model (frame này không có kết quả model, CV tiếp tục)
+        } else if plan.runModel {
             if detector.prepare() {
                 modelFrameCount += 1
                 let mayMissBottom = LaneTuning.crop(landscape: landscape).bottom > 0.001     // ảnh bị cắt mất phần đáy
@@ -496,13 +501,9 @@ final class LaneEstimator {
                     && probeCount < LaneTuning.maxDashProbes && modelFrameCount % 5 == 0
                 if probe { probeCount += 1 }
                 let rect = proposeRect(srcW: srcW, srcH: srcH, landscape: landscape, probe: probe)
-#if DEBUG
                 let dbgI0 = CACurrentMediaTime()
-#endif
                 let inferred = detector.infer(upright: upright, srcH: srcH, rect: rect, orientation: orientation, now: now)
-#if DEBUG
                 DebugTiming.record("lane.infer(render+predict+read)", (CACurrentMediaTime() - dbgI0) * 1000)
-#endif
                 if let out = inferred {
                     dbgModelNote = String(format: "rect=%.0f,%.0f,%.0f,%.0f pos=%.4f%@", rect.minX, rect.minY, rect.width, rect.height,
                                           out.positiveRatio, probe ? " PROBE" : "")

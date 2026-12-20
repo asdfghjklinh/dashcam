@@ -20,7 +20,7 @@ import UIKit
 //       powerSaving: điểm DƯỚI 5/23/41/59/77. Máy nóng / xe đứng yên: cả 2 model hạ một mức. Làn ổn định lâu / ít xe: model đó thưa hơn 1.5-2 lần
 //       normal: điểm GIỮA 14/32/50/68/86. Máy nóng / xe đứng yên / làn ổn định / ít xe: hạ về điểm dưới của chính mức đó
 //       performance: điểm TRÊN 23/41/59/77/95, không hạ tải
-//       Ngoài ra performanceMode chọn fps camera + bitrate ghi (VideoPolicy): powerSaving 24 fps / bitrate x0.8, normal 27 / x0.9, performance 30 / x1.0
+//       Ngoài ra performanceMode chọn fps camera + bitrate ghi (VideoPolicy): powerSaving 24 fps / bitrate x0.8, normal 30 / x0.9, performance 30 / x1.0
 //       (fps áp ngay; bitrate áp ở lần bắt đầu ghi kế tiếp)
 //   laneRunPattern: chuỗi "cv:model" ghi đè mẫu xen kẽ của mức (SamplingLevel.laneRunPattern). 0:1 = chỉ model, 1:0 = chỉ CV,
 //       5:5 = 5 frame CV rồi 5 frame model, 1:9, 8:4 ... (tổng số frame làn vẫn theo aiDetectLane + performanceMode)
@@ -128,6 +128,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             self?.storeDetections(objects, orientation: orientation)
         }
 
+        // Nhân CoreML cho model làn: dùng kết quả đã lưu (nếu iOS không đổi), nếu không thì ComputeAutoTuner sẽ đo khi cần
+        ComputeAutoTuner.bootstrap()
+        ComputeAutoTuner.shouldYield = { [weak self] in self?.isRecording ?? false }
+        ComputeAutoTuner.onChoiceChanged = { [weak self] in self?.laneEstimator.reloadModel() }
+
         setupSensorsAndGPS()
         refreshDerivedSettings()
         startStatusLog()
@@ -152,15 +157,15 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             device.activeVideoMaxFrameDuration = duration
             device.unlockForConfiguration()
             appliedFps = target
-            if LaneTuning.debugLog { print("[Video] fps camera = \(fps) (chế độ \(performanceMode.rawValue))") }
+            zLog("[Video] fps camera = \(fps) (chế độ \(performanceMode.rawValue))")
         } catch {
-            print("⚠️ [Video] Không đặt được fps \(fps): \(error)")
+            zLog("⚠️ [Video] Không đặt được fps \(fps): \(error)")
         }
     }
 
     /// Mỗi 5 giây in 1 dòng: nhiệt, Low Power Mode, pin, fps, chế độ, đang ghi hay không (để so sánh các bài thử dài). Chỉ khi LaneTuning.debugLog.
     private func startStatusLog() {
-        guard LaneTuning.debugLog else { return }
+        guard LaneTuning.statsLog else { return }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 5, repeating: 5)
@@ -177,7 +182,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let level = UIDevice.current.batteryLevel
             let battery = level < 0 ? "?" : String(format: "%.0f%%", level * 100)
             let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
-            print("[Thermal] state=\(thermal) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) battery=\(battery)\(charging ? "(sạc)" : "") fps=\(self.appliedFps) mode=\(self.performanceMode.rawValue) recording=\(self.isRecording)")
+            zLog("[Thermal] state=\(thermal) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) battery=\(battery)\(charging ? "(sạc)" : "") fps=\(self.appliedFps) mode=\(self.performanceMode.rawValue) recording=\(self.isRecording)")
         }
         timer.resume()
         statusLogTimer = timer
@@ -235,6 +240,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         detectMng.mode = DetectMng.Mode(dartKey: settings.detectScheduleMode)
         performanceMode = PerformanceMode(dartKey: settings.performanceMode)
         applyFrameRate()
+        if needsLaneDetection { ComputeAutoTuner.startIfNeeded() }      // Chỉ đo nhân CoreML khi thật sự dùng model làn
         if !needsLaneDetection { cachedLaneShape = nil }
         if !needsCarDetection { threatAnalyzer.reset() }
     }
@@ -562,7 +568,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard let backCamera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
               let input = try? AVCaptureDeviceInput(device: backCamera) else {
             captureSession.commitConfiguration()
-            print("❌ [CameraNativeManager] Không tìm thấy Camera sau")
+            zLog("❌ [CameraNativeManager] Không tìm thấy Camera sau")
             completion(nil)
             return
         }
@@ -614,7 +620,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         if success {
             isRecording = true
-            print("🎬 [CameraNativeManager] Bắt đầu ghi hình thành công: \(filePath)")
+            zLog("🎬 [CameraNativeManager] Bắt đầu ghi hình thành công: \(filePath)")
         } else {
             lockedRecordingOverlayOrientation = nil
         }
@@ -626,8 +632,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         isRecording = false
         lockedRecordingOverlayOrientation = nil
 
-        videoEncoder.stopRecording { success in
-            print(success ? "✅ [CameraNativeManager] Dừng ghi hình thành công" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
+        videoEncoder.stopRecording { [weak self] success in
+            zLog(success ? "✅ [CameraNativeManager] Dừng ghi hình thành công" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
+            if self?.needsLaneDetection == true { ComputeAutoTuner.startIfNeeded() }      // Đo nhân CoreML bị hoãn vì đang ghi hình
             completion(success)
         }
     }

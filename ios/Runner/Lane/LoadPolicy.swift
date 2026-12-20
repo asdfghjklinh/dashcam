@@ -13,12 +13,12 @@ enum PerformanceMode: String {
 }
 
 /// Chính sách video theo chế độ hiệu suất: fps camera + hệ số bitrate (so với bitrate gốc của độ phân giải).
-/// Giữ "bit trên mỗi frame" gần như không đổi (bitrate x hệ số / fps): 0.80 x 30/24 = 1.00; 0.90 x 30/27 = 1.00 => chất lượng mỗi frame như cũ.
-/// Lưu ý: fps nên là ước của tần số quét màn hình (60/120 Hz): 24 và 30 đều đặn; 27 / 28 có thể giật nhẹ khi xem lại (đổi ở đây nếu thấy).
+/// powerSaving 24 fps x0.80 (bit trên mỗi frame như cũ: 0.80 x 30/24 = 1.00); normal 30 fps x0.90; performance 30 fps x1.00.
+/// Lưu ý: fps nên là ước của tần số quét màn hình (60/120 Hz): 24 và 30 đều đặn; 27 / 28 có thể giật nhẹ khi xem lại.
 /// fps áp ngay khi đổi chế độ; bitrate chỉ áp ở lần bắt đầu ghi kế tiếp (AVAssetWriter không đổi bitrate giữa chừng).
 enum VideoPolicy {
     static let powerSavingFps = 24.0
-    static let normalFps = 27.0
+    static let normalFps = 30.0
     static let performanceFps = 30.0
 
     static let powerSavingBitrateScale = 0.80

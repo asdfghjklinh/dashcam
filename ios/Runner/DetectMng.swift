@@ -130,7 +130,7 @@ final class DetectMng {
     private func clamp01(_ v: Double) -> Double { v.isFinite ? min(1, max(0, v)) : 0 }
 
     private func record(_ p: Plan, now: CFTimeInterval) {
-//        guard LaneTuning.debugLog else { return }
+        guard LaneTuning.statsLog else { return }
         if statStart == 0 { statStart = now }
         frames += 1
         if p.runCar { runs[0] += 1 }
@@ -138,7 +138,8 @@ final class DetectMng {
         if p.runCar && p.runLane { both += 1 }
         let dt = now - statStart
         if dt >= 5 {
-            zLog(String(format: "frames/s=%.1f car/s=%.1f lane/s=%.1f chung-frame=%d",
+            zLog(String(format: "[DetectMng] %@ frames/s=%.1f car/s=%.1f lane/s=%.1f chung-frame=%d",
+                         mode == .staggered ? "staggered" : "synchronized",
                          Double(frames) / dt, Double(runs[0]) / dt, Double(runs[1]) / dt, both))
             statStart = now
             frames = 0

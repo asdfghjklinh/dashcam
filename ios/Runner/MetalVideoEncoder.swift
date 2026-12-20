@@ -56,10 +56,10 @@ class MetalVideoEncoder {
             assetWriter?.startWriting()
             self.startTimeStamp = nil
             self.isRecording = true
-            print("🎬 [MetalVideoEncoder] Bắt đầu ghi hình (\(width)x\(height))...")
+            zLog("🎬 [MetalVideoEncoder] Bắt đầu ghi hình (\(width)x\(height))...")
             return true
         } catch {
-            print("❌ [MetalVideoEncoder] Lỗi khởi tạo AVAssetWriter: \(error)")
+            zLog("❌ [MetalVideoEncoder] Lỗi khởi tạo AVAssetWriter: \(error)")
             return false
         }
     }
@@ -91,7 +91,7 @@ class MetalVideoEncoder {
 
         assetWriter?.finishWriting { [weak self] in
             let success = self?.assetWriter?.status == .completed
-            print(success ? "✅ [MetalVideoEncoder] Xuất file MP4 thành công!" : "❌ [MetalVideoEncoder] Lỗi xuất file MP4")
+            zLog(success ? "✅ [MetalVideoEncoder] Xuất file MP4 thành công!" : "❌ [MetalVideoEncoder] Lỗi xuất file MP4")
             completion(success)
         }
     }

@@ -37,8 +37,17 @@ enum LaneTuning {
     /// Dung sai (theo bề rộng làn) khi CV bám theo vị trí model gần nhất
     static let anchorToleranceLanes: CGFloat = 0.35
 
-    /// In dòng [LaneDbg] cho mỗi lần xử lý (hướng, vùng đưa vào model, tỉ lệ pixel dương, số điểm, có thấy vạch trái/phải ...). Tắt khi phát hành.
-    static var debugLog = true
+    /// In dòng [LaneDbg] (print, không ghi file) cho mỗi lần xử lý: hướng, vùng đưa vào model, tỉ lệ pixel dương, số điểm, có thấy vạch ... Rất nhiều dòng: mặc định tắt.
+    static var debugLog = false
+
+    /// Ghi (zLog) mỗi 5 giây: [DetectMng] frame/s xe/làn, [Thermal] nhiệt + pin + fps. Dùng để theo dõi khi chạy Release.
+    static var statsLog = true
+
+    /// Ghi (zLog) mỗi 5 giây thời gian các bước nặng ([Timing]): car.invoke, lane.predict ... (xem DebugTiming)
+    static var timingLog = true
+
+    /// Tên model làn trong bundle (LaneNetLandscape.mlmodelc)
+    static let modelName = "LaneNetLandscape"
 
     /// Nhân phần cứng cho model làn (CoreML). Mặc định `.all` (CPU + GPU + Neural Engine, Core ML tự chia theo lớp).
     /// Đo trên iPhone 11 Pro Max (Release): predict .all ~86-97 ms, .neuralEngine ~198 ms (conv giãn nở 8/16 và khối attention không chạy được trên ANE
@@ -46,18 +55,29 @@ enum LaneTuning {
     static var modelCompute: LaneComputeChoice = .all
 
     /// In 1 lần khi nạp model: từng lớp chạy trên CPU/GPU/ANE (MLComputePlan, iOS 17.4+). Xem ComputePlanReport.swift. Tắt khi phát hành.
-    static var printComputePlan = true
+    static var printComputePlan = false
 
     /// Lưu dữ liệu học chân trời / táp lô vào UserDefaults để lần sau không phải học lại
     static var persistCalibration = true
 }
 
 /// Lựa chọn nhân chạy model làn. `.neuralEngine` cần iOS 16 (thấp hơn tự dùng `.all`).
-enum LaneComputeChoice {
-    case neuralEngine       // CPU + Neural Engine, không GPU
+/// Thứ tự khai báo = thứ tự ComputeAutoTuner thử (.all đầu tiên). `rawValue` được lưu vào UserDefaults.
+enum LaneComputeChoice: String, CaseIterable {
     case all                // CPU + GPU + Neural Engine: Core ML tự chia theo lớp
+    case neuralEngine       // CPU + Neural Engine, không GPU
     case cpuAndGPU
     case cpuOnly
+
+    /// Xếp hạng tiết kiệm điện theo kinh nghiệm (nhỏ = tốt hơn): dùng làm tiêu chí phụ khi tốc độ + CPU gần như bằng nhau
+    var energyRank: Int {
+        switch self {
+        case .neuralEngine: return 0
+        case .all:          return 1
+        case .cpuAndGPU:    return 2
+        case .cpuOnly:      return 3
+        }
+    }
 
     var units: MLComputeUnits {
         switch self {

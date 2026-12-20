@@ -242,7 +242,7 @@ final class SceneCalibrator {
         votesB = 0
         slopeMode = false
         dirty = true
-        print("♻️ [LaneCalib] Phát hiện gắn lại điện thoại: học lại chân trời / táp lô / điểm bắt đầu làn")
+        zLog("♻️ [LaneCalib] Phát hiện gắn lại điện thoại: học lại chân trời / táp lô / điểm bắt đầu làn")
     }
 
     // MARK: Lưu / nạp
