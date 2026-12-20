@@ -1,6 +1,7 @@
 // File: lib/core_link/z_debug/debug_provider.dart
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -16,58 +17,65 @@ void zLog(Object? message) {
   DebugProvider.instance.logDart(message);
 }
 
-class _LogEntry {
-  _LogEntry({
-    required this.timestampStr,
-    required this.parsedTime,
+enum LogSummaryType {
+  fullLine('z_debug_summary_full_line.log'), // 2026-12-20T14:54:24.770・main.dart:18 => [DART] Main run!
+  onlyTime('z_debug_summary_only_time.log'), // 14:54:24.770・main.dart:18 => [DART] Main run!
+  onlyFile('z_debug_summary_only_file.log'), // main.dart:18 => [DART] Main run!
+  onlyText('z_debug_summary_only_text.log'); // [DART] Main run!
+
+  const LogSummaryType(this.fileName);
+  final String fileName;
+}
+
+final class _LogEntry {
+  const _LogEntry({
+    required this.timestamp,
+    required this.sortMicros,
     required this.seq,
-    required this.textPart,
+    required this.locationAndMessage,
   });
 
-  final String timestampStr; // Ví dụ: 2026-12-19T14:10:48.757
-  final DateTime? parsedTime; // Dùng để so sánh trước/sau chính xác
+  final String timestamp; // Ví dụ: 2026-12-19T14:10:48.757
+  final int? sortMicros;
   final int seq;
-  final String textPart; // Ví dụ: [DAT]main.dart:18 => 18 đã chạy
+  final String locationAndMessage;
 
-  /// Dạng: 2026-12-19T14:10:48.757|||[DAT]main.dart:18 => 18 đã chạy
-  String toFullLine(String separator) => '$timestampStr$separator$textPart';
-
-  /// Dạng: 14:10:48.757|||[DAT]main.dart:18 => 18 đã chạy
-  String toOnlyTimeLine(String separator) {
-    final timeOnly = _extractTimeOnly(timestampStr);
-    if (timeOnly.isEmpty) return textPart;
-    return '$timeOnly$separator$textPart';
+  String get timeOnly {
+    final tIdx = timestamp.indexOf('T');
+    if (tIdx < 0 || tIdx + 1 >= timestamp.length) return '';
+    var part = timestamp.substring(tIdx + 1);
+    final tzIdx = _indexOfTz(part);
+    if (tzIdx >= 0) part = part.substring(0, tzIdx);
+    return part;
   }
 
-  /// Dạng: [DAT]main.dart:18 => 18 đã chạy
-  String toOnlyTextLine() => textPart;
+  String get contentOnly {
+    const arrow = '=> ';
+    final idx = locationAndMessage.indexOf(arrow);
+    if (idx < 0) return locationAndMessage;
+    return locationAndMessage.substring(idx + arrow.length);
+  }
 
-  static String _extractTimeOnly(String isoLike) {
-    final tIndex = isoLike.indexOf('T');
-    if (tIndex == -1 || tIndex + 1 >= isoLike.length) return '';
-    var timePart = isoLike.substring(tIndex + 1);
-    // Nếu lỡ có offset (+07:00 / Z) thì loại bỏ phần đuôi timezone
-    final plusIdx = timePart.indexOf('+');
-    if (plusIdx != -1) timePart = timePart.substring(0, plusIdx);
-    final zIdx = timePart.indexOf('Z');
-    if (zIdx != -1) timePart = timePart.substring(0, zIdx);
-    return timePart;
+  static int _indexOfTz(String s) {
+    final plus = s.indexOf('+');
+    final z = s.indexOf('Z');
+    if (plus < 0) return z;
+    if (z < 0) return plus;
+    return plus < z ? plus : z;
   }
 }
 
-class DebugProvider {
+final class DebugProvider {
   DebugProvider._();
   static final DebugProvider instance = DebugProvider._();
 
   static const String _dartLogFileName = 'z_debug_dart.log';
   static const String _iosLogFileName = 'z_debug_ios.log';
-
-  // Tên file tổng hợp đúng theo yêu cầu
-  static const String _summaryFullLine = 'z_debug_summary_full_line.log';
-  static const String _summaryOnlyTime = 'z_debug_summary_only_time.log';
-  static const String _summaryOnlyText = 'z_debug_summary_only_text.log';
-
   static const String _separator = '・';
+
+  static final RegExp _dartFrameRegex = RegExp(
+    r'([^/\\\s:]+\.dart):(\d+)(?::\d+)?',
+  );
 
   Directory? _docDir;
   Future<void> _writeQueue = Future.value();
@@ -85,32 +93,18 @@ class DebugProvider {
   }
 
   Future<Directory> _resolveDocDir() async {
-    if (_docDir != null) return _docDir!;
-    _docDir = await getApplicationDocumentsDirectory();
-    return _docDir!;
+    return _docDir ??= await getApplicationDocumentsDirectory();
   }
 
-  Future<File> _resolveDartLogFile() async {
-    final dir = await _resolveDocDir();
-    final file = File('${dir.path}/$_dartLogFileName');
-    if (!await file.exists()) {
-      await file.create(recursive: true);
-    }
-    return file;
-  }
-
-  /// Định dạng không kèm +07:00: 2026-12-19T14:10:48.757
   String _formatLocalIsoNoOffset(DateTime dt) {
-    final local = dt.toLocal();
-    final y = local.year.toString().padLeft(4, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final d = local.day.toString().padLeft(2, '0');
-    final h = local.hour.toString().padLeft(2, '0');
-    final min = local.minute.toString().padLeft(2, '0');
-    final s = local.second.toString().padLeft(2, '0');
-    final ms = local.millisecond.toString().padLeft(3, '0');
-    return '$y-$m-${d}T$h:$min:$s.$ms';
+    final l = dt.toLocal();
+    return '${_pad4(l.year)}-${_pad2(l.month)}-${_pad2(l.day)}'
+        'T${_pad2(l.hour)}:${_pad2(l.minute)}:${_pad2(l.second)}.${_pad3(l.millisecond)}';
   }
+
+  static String _pad2(int v) => v < 10 ? '0$v' : '$v';
+  static String _pad3(int v) => v < 10 ? '00$v' : (v < 100 ? '0$v' : '$v');
+  static String _pad4(int v) => v.toString().padLeft(4, '0');
 
   void logDart(Object? message) {
     if (!kDebugLogFile) return;
@@ -122,29 +116,62 @@ class DebugProvider {
     }
 
     final ts = _formatLocalIsoNoOffset(DateTime.now());
-    final storedLine = '$ts$_separator$rawLine';
+    final storedLine = '$ts$_separator$rawLine\n';
     unawaited(_enqueueAppendDart(storedLine));
   }
 
   Future<void> _enqueueAppendDart(String storedLine) {
     _writeQueue = _writeQueue.then((_) async {
       try {
-        final file = await _resolveDartLogFile();
-        await file.writeAsString(
-          '$storedLine\n',
-          mode: FileMode.append,
-          flush: true,
-        );
+        final dir = await _resolveDocDir();
+        final file = File('${dir.path}/$_dartLogFileName');
+        await file.writeAsString(storedLine, mode: FileMode.append, flush: true);
       } catch (e) {
         if (kDebugMode) {
-          debugPrint('[DAT]debug_provider.dart:0 => Ghi log lỗi: $e');
+          debugPrint('debug_provider.dart:0 => Ghi log lỗi: $e');
         }
       }
     });
     return _writeQueue;
   }
 
-  /// Đọc, parse thời gian và sắp xếp toàn bộ log từ Dart và iOS
+  Future<String> readLogFullLine() => _generateSummary(LogSummaryType.fullLine);
+  Future<String> readLogOnlyTime() => _generateSummary(LogSummaryType.onlyTime);
+  Future<String> readLogOnlyFile() => _generateSummary(LogSummaryType.onlyFile);
+  Future<String> readLogOnlyText() => _generateSummary(LogSummaryType.onlyText);
+
+  Future<String> _generateSummary(LogSummaryType type) async {
+    if (!kDebugLogFile) return 'DEBUG_LOG_FILE đang tắt.';
+
+    final entries = await _loadSortedEntries();
+    final buffer = StringBuffer();
+
+    for (var i = 0; i < entries.length; i++) {
+      if (i > 0) buffer.write('\n');
+      final e = entries[i];
+      switch (type) {
+        case LogSummaryType.fullLine:
+          buffer.write('${e.timestamp}$_separator${e.locationAndMessage}');
+        case LogSummaryType.onlyTime:
+          final t = e.timeOnly;
+          buffer.write(t.isEmpty ? e.locationAndMessage : '$t$_separator${e.locationAndMessage}');
+        case LogSummaryType.onlyFile:
+          buffer.write(e.locationAndMessage);
+        case LogSummaryType.onlyText:
+          buffer.write(e.contentOnly);
+      }
+    }
+
+    final result = buffer.toString();
+    final dir = await _resolveDocDir();
+    final outFile = File('${dir.path}/${type.fileName}');
+    await outFile.writeAsString(
+      result.isEmpty ? '' : '$result\n',
+      flush: true,
+    );
+    return result;
+  }
+
   Future<List<_LogEntry>> _loadSortedEntries() async {
     await _writeQueue;
 
@@ -152,40 +179,61 @@ class DebugProvider {
     final dartFile = File('${dir.path}/$_dartLogFileName');
     final iosFile = File('${dir.path}/$_iosLogFileName');
 
+    final results = await Future.wait([
+      _readLinesIfExists(dartFile),
+      Platform.isIOS ? _readLinesIfExists(iosFile) : Future.value(const <String>[]),
+    ]);
+
     final entries = <_LogEntry>[];
-    int seqCounter = 0;
+    var seq = 0;
 
-    if (await dartFile.exists()) {
-      final dartContent = await dartFile.readAsString();
-      _collectEntriesFromContent(
-        content: dartContent,
-        target: entries,
-        nextSeq: () => seqCounter++,
-      );
+    void collect(List<String> lines) {
+      for (final raw in lines) {
+        final line = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
+        if (line.trim().isEmpty) continue;
+
+        final sepIdx = line.indexOf(_separator);
+        if (sepIdx > 0) {
+          final ts = line.substring(0, sepIdx).trim();
+          final rest = line.substring(sepIdx + _separator.length);
+          final dt = DateTime.tryParse(ts);
+          entries.add(
+            _LogEntry(
+              timestamp: ts,
+              sortMicros: dt?.microsecondsSinceEpoch,
+              seq: seq++,
+              locationAndMessage: rest,
+            ),
+          );
+        } else {
+          entries.add(
+            _LogEntry(
+              timestamp: '',
+              sortMicros: null,
+              seq: seq++,
+              locationAndMessage: line,
+            ),
+          );
+        }
+      }
     }
 
-    if (Platform.isIOS && await iosFile.exists()) {
-      final iosContent = await iosFile.readAsString();
-      _collectEntriesFromContent(
-        content: iosContent,
-        target: entries,
-        nextSeq: () => seqCounter++,
-      );
-    }
+    collect(results[0]);
+    collect(results[1]);
 
     entries.sort((a, b) {
-      final ta = a.parsedTime;
-      final tb = b.parsedTime;
-      if (ta != null && tb != null) {
-        final cmp = ta.compareTo(tb);
+      final ka = a.sortMicros;
+      final kb = b.sortMicros;
+      if (ka != null && kb != null) {
+        final cmp = ka.compareTo(kb);
         if (cmp != 0) return cmp;
-      } else if (ta != null) {
+      } else if (ka != null) {
         return -1;
-      } else if (tb != null) {
+      } else if (kb != null) {
         return 1;
       } else {
-        final strCmp = a.timestampStr.compareTo(b.timestampStr);
-        if (strCmp != 0) return strCmp;
+        final tsCmp = a.timestamp.compareTo(b.timestamp);
+        if (tsCmp != 0) return tsCmp;
       }
       return a.seq.compareTo(b.seq);
     });
@@ -193,75 +241,13 @@ class DebugProvider {
     return entries;
   }
 
-  Future<String> _writeSummaryFile({
-    required String fileName,
-    required String content,
-  }) async {
-    final dir = await _resolveDocDir();
-    final outFile = File('${dir.path}/$fileName');
-    final filePayload = content.isEmpty ? '' : '$content\n';
-    await outFile.writeAsString(filePayload, flush: true);
-    return content;
-  }
-
-  /// 1. Nối 2 file thành debug_sumary_full_line.log và trả về chuỗi
-  Future<String> readLogFullLine() async {
-    if (!kDebugLogFile) return 'DEBUG_LOG_FILE đang tắt.';
-    final entries = await _loadSortedEntries();
-    final result = entries.map((e) => e.toFullLine(_separator)).join('\n');
-    return _writeSummaryFile(fileName: _summaryFullLine, content: result);
-  }
-
-  /// 2. Nối 2 file thành debug_sumary_only_time.log và trả về chuỗi
-  Future<String> readLogOnlyTime() async {
-    if (!kDebugLogFile) return 'DEBUG_LOG_FILE đang tắt.';
-    final entries = await _loadSortedEntries();
-    final result = entries.map((e) => e.toOnlyTimeLine(_separator)).join('\n');
-    return _writeSummaryFile(fileName: _summaryOnlyTime, content: result);
-  }
-
-  /// 3. Nối 2 file thành debug_sumary_only_text.log và trả về chuỗi
-  Future<String> readLogOnlyText() async {
-    if (!kDebugLogFile) return 'DEBUG_LOG_FILE đang tắt.';
-    final entries = await _loadSortedEntries();
-    final result = entries.map((e) => e.toOnlyTextLine()).join('\n');
-    return _writeSummaryFile(fileName: _summaryOnlyText, content: result);
-  }
-
-  void _collectEntriesFromContent({
-    required String content,
-    required List<_LogEntry> target,
-    required int Function() nextSeq,
-  }) {
-    if (content.isEmpty) return;
-    final rawLines = content.split('\n');
-    for (final line in rawLines) {
-      final cleanLine = line.replaceAll('\r', '');
-      if (cleanLine.trim().isEmpty) continue;
-
-      final sepIndex = cleanLine.indexOf(_separator);
-      if (sepIndex > 0) {
-        final ts = cleanLine.substring(0, sepIndex).trim();
-        final text = cleanLine.substring(sepIndex + _separator.length);
-        target.add(
-          _LogEntry(
-            timestampStr: ts,
-            parsedTime: DateTime.tryParse(ts),
-            seq: nextSeq(),
-            textPart: text,
-          ),
-        );
-      } else {
-        target.add(
-          _LogEntry(
-            timestampStr: '',
-            parsedTime: null,
-            seq: nextSeq(),
-            textPart: cleanLine,
-          ),
-        );
-      }
-    }
+  Future<List<String>> _readLinesIfExists(File file) async {
+    if (!await file.exists()) return const <String>[];
+    return file
+        .openRead()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .toList();
   }
 
   Future<void> deleteLogs() async {
@@ -269,21 +255,22 @@ class DebugProvider {
     await _writeQueue;
 
     final dir = await _resolveDocDir();
-    for (final name in [
+    final names = <String>[
       _dartLogFileName,
       _iosLogFileName,
-      _summaryFullLine,
-      _summaryOnlyTime,
-      _summaryOnlyText,
-    ]) {
-      final file = File('${dir.path}/$name');
-      if (await file.exists()) {
-        await file.writeAsString('', flush: true);
-      }
-    }
+      for (final t in LogSummaryType.values) t.fileName,
+    ];
+
+    await Future.wait(
+      names.map((name) async {
+        final file = File('${dir.path}/$name');
+        if (await file.exists()) {
+          await file.writeAsString('', flush: false);
+        }
+      }),
+    );
   }
 
-  /// Tách `file_name:line` từ StackTrace của Dart
   String _extractDartLocation(StackTrace trace) {
     final frames = trace.toString().split('\n');
     for (final frame in frames) {
@@ -291,12 +278,9 @@ class DebugProvider {
           frame.contains('package:flutter/')) {
         continue;
       }
-      final match =
-      RegExp(r'([^/\\\s:]+\.dart):(\d+)(?::\d+)?').firstMatch(frame);
+      final match = _dartFrameRegex.firstMatch(frame);
       if (match != null) {
-        final fileName = match.group(1)!;
-        final lineNum = match.group(2)!;
-        return '$fileName:$lineNum';
+        return '${match.group(1)}:${match.group(2)}';
       }
     }
     return 'unknown.dart:0';

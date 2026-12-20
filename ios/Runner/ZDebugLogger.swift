@@ -4,7 +4,7 @@
 //
 //
 
-#if DEBUG_LOG_FILE_
+#if DEBUG_LOG_FILE
 import Foundation
 
 final class ZDebugLogger {

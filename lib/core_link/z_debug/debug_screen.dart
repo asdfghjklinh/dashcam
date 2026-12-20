@@ -27,6 +27,7 @@ class _ZDebugSectionState extends State<ZDebugSection> {
   late final List<({String label, Future<String> Function() loader})>
   _logActions = [
     (label: 'Text', loader: DebugProvider.instance.readLogOnlyText),
+    (label: 'File', loader: DebugProvider.instance.readLogOnlyFile),
     (label: 'Time', loader: DebugProvider.instance.readLogOnlyTime),
     (label: 'Full', loader: DebugProvider.instance.readLogFullLine),
   ];
@@ -92,21 +93,20 @@ class _ZDebugSectionState extends State<ZDebugSection> {
         Row(
           children: [
             for (final action in _logActions)
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _isLoading ? null : () => _loadLog(action.loader),
-                  label: Text(action.label),
-                ),
+              ElevatedButton.icon(
+                onPressed: _isLoading ? null : () => _loadLog(action.loader),
+                label: Text(action.label),
               ),
             IconButton(
               onPressed: _copyLog,
               tooltip: 'Copy log',
-              icon: const Icon(Icons.copy, size: 20),
+              icon: const Icon(Icons.copy),
             ),
             Expanded(
-              child: OutlinedButton.icon(
+              child:
+              OutlinedButton.icon(
                 onPressed: _isLoading ? null : _deleteLog,
-                label: const Text('Delete'),
+                label: const Text('Del'),
               ),
             ),
           ],
