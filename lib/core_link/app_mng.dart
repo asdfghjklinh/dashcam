@@ -55,30 +55,20 @@ enum AppLanguage {
   en,
   vi;
 
-  // Thay bằng chuỗi từ AppLocalizations nếu bạn đưa tên ngôn ngữ vào file .arb
   String get label {
     switch (this) {
-      case AppLanguage.system:
-        return 'System';
-      case AppLanguage.en:
-        return 'English';
-      case AppLanguage.vi:
-        return 'Tiếng Việt';
+      case AppLanguage.system:  return 'System';
+      case AppLanguage.en:      return 'English';
+      case AppLanguage.vi:      return 'Tiếng Việt';
     }
   }
-
-  // Trả về null khi theo ngôn ngữ hệ thống để MaterialApp tự chọn theo máy
   Locale? get locale {
     switch (this) {
-      case AppLanguage.system:
-        return null;
-      case AppLanguage.en:
-        return const Locale('en');
-      case AppLanguage.vi:
-        return const Locale('vi');
+      case AppLanguage.system:  return null;   // Trả về null để MaterialApp tự chọn theo máy
+      case AppLanguage.en:      return const Locale('en');
+      case AppLanguage.vi:      return const Locale('vi');
     }
   }
-
   static AppLanguage fromString(String? value) {
     return AppLanguage.values.firstWhere(
           (e) => e.name == value,
@@ -87,23 +77,54 @@ enum AppLanguage {
   }
 }
 
+enum DarkMode {
+  on,
+  off,
+  system;
+
+  String get label {
+    switch (this) {
+      case DarkMode.on:     return 'Bật';
+      case DarkMode.off:    return 'Tắt';
+      case DarkMode.system: return 'Hệ thống';
+    }
+  }
+  ThemeMode get themeMode {
+    switch (this) {
+      case DarkMode.on:     return ThemeMode.dark;
+      case DarkMode.off:    return ThemeMode.light;
+      case DarkMode.system: return ThemeMode.system;
+    }
+  }
+  static DarkMode fromString(String? value) {
+    return DarkMode.values.firstWhere(
+          (e) => e.name == value,
+      orElse: () => DarkMode.system,
+    );
+  }
+}
 
 class AppSet extends ChangeNotifier {
   AppSet._internal();
   static final AppSet instance = AppSet._internal();
-
-  static const String _keyLanguage = 'appset_language';
-
   static SharedPreferences? _prefs;
+
+  static const String _keyLanguage = 'app_set_language';
+  static const String _keyDarkMode = 'app_set_dark_mode';
+
   AppLanguage _language = AppLanguage.system;
+  DarkMode _darkMode = DarkMode.system;
 
   static Future<void> init() async {
-    _prefs = await SharedPreferences.getInstance();
+    _prefs ??= await SharedPreferences.getInstance();
     instance._language = AppLanguage.fromString(_prefs?.getString(_keyLanguage));
+    instance._darkMode = DarkMode.fromString(_prefs?.getString(_keyDarkMode));
   }
 
   // Getter gọi gọn: AppSet.language
   static AppLanguage get language => instance._language;
+  // Cho phép gọi AppSet.darkMode và AppSet.darkMode.themeMode
+  static DarkMode get darkMode => instance._darkMode;
 
   // Setter tương thích trực tiếp với onChanged của WidgetRotatedDropdown<AppLanguage>
   static void setLanguage(AppLanguage? value) {
@@ -111,5 +132,11 @@ class AppSet extends ChangeNotifier {
     instance._language = value;
     instance.notifyListeners(); // Đổi ngôn ngữ ngay lập tức
     _prefs?.setString(_keyLanguage, value.name);
+  }
+  static void setDarkMode(DarkMode? value) {
+    if (value == null || instance._darkMode == value) return;
+    instance._darkMode = value;
+    instance.notifyListeners();
+    _prefs?.setString(_keyDarkMode, value.name);
   }
 }

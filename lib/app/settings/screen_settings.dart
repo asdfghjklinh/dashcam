@@ -95,35 +95,8 @@ class ScreenSettings extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             _SectionCard(
-              title: 'Hiển thị & Ghi hình',
+              title: 'Cài Đặt Quay Phim',
               children: [
-                ListenableBuilder(
-                  listenable: AppSet.instance,
-                  builder: (context, _) {
-                    final l10n = AppLocalizations.of(context);
-                    return ListTile(
-                      title: Text(l10n.appLanguage), // hoặc nhãn ngôn ngữ trong .arb của bạn
-                      trailing: WidgetRotatedDropdown<AppLanguage>(
-                        value: AppSet.language,
-                        items: AppLanguage.values,
-                        labelBuilder: (opt) => opt.label,
-                        onChanged: AppSet.setLanguage,
-                      ),
-                    );
-                  },
-                ),
-
-                ListTile(
-                  title: Text(l10n.labelOrientation),
-                  subtitle: Text(settings.orientation.label),
-                  trailing: WidgetRotatedDropdown<AppOrientation>(
-                    value: settings.orientation,
-                    items: AppOrientation.values,
-                    labelBuilder: (opt) => opt.label,
-                    onChanged: settings.setScreenOrientation,
-                  ),
-                ),
-                const Divider(height: 1),
                 ListTile(
                   title: const Text('Độ phân giải video'),
                   subtitle: Text(settings.resolution.label),
@@ -160,6 +133,53 @@ class ScreenSettings extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            _SectionCard(
+              title: 'Cài Đặt Chung',
+              children: [
+                ListenableBuilder(
+                  listenable: AppSet.instance,
+                  builder: (context, _) {
+                    return ListTile(
+                      title: Text(l10n.appLanguage), // hoặc nhãn ngôn ngữ trong .arb của bạn
+                      trailing: WidgetRotatedDropdown<AppLanguage>(
+                        value: AppSet.language,
+                        items: AppLanguage.values,
+                        labelBuilder: (opt) => opt.label,
+                        onChanged: AppSet.setLanguage,
+                      ),
+                    );
+                  },
+                ),
+
+                ListTile(
+                  title: Text(l10n.labelOrientation),
+                  // subtitle: Text(settings.orientation.label),
+                  trailing: WidgetRotatedDropdown<AppOrientation>(
+                    value: settings.orientation,
+                    items: AppOrientation.values,
+                    labelBuilder: (opt) => opt.label,
+                    onChanged: settings.setScreenOrientation,
+                  ),
+                ),
+                const Divider(height: 1),
+                ListenableBuilder(
+                  listenable: AppSet.instance,
+                  builder: (context, _) {
+                    return ListTile(
+                      title: Text(l10n.darkModeLabel),
+                      trailing: WidgetRotatedDropdown<DarkMode>(
+                        value: AppSet.darkMode,
+                        items: DarkMode.values,
+                        labelBuilder: (res) => res.label,
+                        onChanged: AppSet.setDarkMode,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+
           ],
         ),
       ),

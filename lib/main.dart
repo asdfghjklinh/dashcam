@@ -49,6 +49,13 @@ class DashcamApp extends StatelessWidget {
         return MaterialApp(
           title: 'Dashcam App',
           locale: AppSet.language.locale,
+          themeMode: AppSet.darkMode.themeMode,
+          theme: ThemeData.light().copyWith(
+            scaffoldBackgroundColor: Colors.yellow,
+          ),
+          darkTheme: ThemeData.dark().copyWith(
+            scaffoldBackgroundColor: const Color(0xFF121212),
+          ),
           onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -61,9 +68,6 @@ class DashcamApp extends StatelessWidget {
             Locale('vi'),
           ],
           debugShowCheckedModeBanner: false,
-          theme: ThemeData.light().copyWith(
-            scaffoldBackgroundColor: Colors.yellow,
-          ),
           home: const MyTabBar(),
         );
       },
