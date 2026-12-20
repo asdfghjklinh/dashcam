@@ -5,6 +5,7 @@ import Flutter
 import CoreMotion
 import CoreLocation
 import QuartzCore
+import UIKit
 
 // Khoá nhận từ Dart (xem ControllerNativeCamera._buildSettingsPayload):
 //   resolution: "360p" | "480p" | "540p" | "720p" | "1080p" | "1440p" | "4k"
@@ -19,6 +20,8 @@ import QuartzCore
 //       powerSaving: điểm DƯỚI 5/23/41/59/77. Máy nóng / xe đứng yên: cả 2 model hạ một mức. Làn ổn định lâu / ít xe: model đó thưa hơn 1.5-2 lần
 //       normal: điểm GIỮA 14/32/50/68/86. Máy nóng / xe đứng yên / làn ổn định / ít xe: hạ về điểm dưới của chính mức đó
 //       performance: điểm TRÊN 23/41/59/77/95, không hạ tải
+//       Ngoài ra performanceMode chọn fps camera + bitrate ghi (VideoPolicy): powerSaving 24 fps / bitrate x0.8, normal 27 / x0.9, performance 30 / x1.0
+//       (fps áp ngay; bitrate áp ở lần bắt đầu ghi kế tiếp)
 //   laneRunPattern: chuỗi "cv:model" ghi đè mẫu xen kẽ của mức (SamplingLevel.laneRunPattern). 0:1 = chỉ model, 1:0 = chỉ CV,
 //       5:5 = 5 frame CV rồi 5 frame model, 1:9, 8:4 ... (tổng số frame làn vẫn theo aiDetectLane + performanceMode)
 //   detectScheduleMode: "staggered" (mặc định, xen kẽ lệch pha) | "synchronized" (chạy chung frame) | "natural" (không điều phối).
@@ -70,6 +73,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var soloLaneSampler = FractionSampler()
     private var detectMngWasUsed = false
     private var performanceMode: PerformanceMode = .normal
+    private var captureDevice: AVCaptureDevice?          // Camera sau đang dùng (đặt fps)
+    private var appliedFps: Double = 0                   // fps đã đặt cho camera (0 = chưa đặt / cần đặt lại sau khi đổi preset)
+    private var statusLogTimer: DispatchSourceTimer?
     private var currentLanePercent: Double = 0                       // % frame làn của frame đang xử lý (do scheduleDetection tính)
     private var lastTrafficTime: CFTimeInterval = CACurrentMediaTime()   // Lần cuối thấy nhiều xe hơn LoadPolicy.fewCarsMaxCount (bảo vệ bằng detectionLock)
     private var cameraElevationRad: Double = 0       // Góc ngẩng trục camera so với phương ngang (dương = ngẩng lên)
@@ -124,6 +130,57 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         setupSensorsAndGPS()
         refreshDerivedSettings()
+        startStatusLog()
+    }
+
+    // MARK: - fps camera + log nhiệt
+
+    /// Đặt fps camera theo chế độ hiệu suất (VideoPolicy). Kẹp vào khoảng fps định dạng camera hỗ trợ. Gọi lại sau khi đổi preset.
+    private func applyFrameRate() {
+        guard let device = captureDevice else { return }
+        let target = performanceMode.videoFps
+        guard abs(target - appliedFps) > 0.01 else { return }
+
+        let ranges = device.activeFormat.videoSupportedFrameRateRanges
+        let lo = ranges.map { $0.minFrameRate }.min() ?? 1
+        let hi = ranges.map { $0.maxFrameRate }.max() ?? 30
+        let fps = min(max(target, lo), hi)
+        let duration = CMTime(value: 1000, timescale: CMTimeScale((fps * 1000).rounded()))
+        do {
+            try device.lockForConfiguration()
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.unlockForConfiguration()
+            appliedFps = target
+            if LaneTuning.debugLog { print("[Video] fps camera = \(fps) (chế độ \(performanceMode.rawValue))") }
+        } catch {
+            print("⚠️ [Video] Không đặt được fps \(fps): \(error)")
+        }
+    }
+
+    /// Mỗi 5 giây in 1 dòng: nhiệt, Low Power Mode, pin, fps, chế độ, đang ghi hay không (để so sánh các bài thử dài). Chỉ khi LaneTuning.debugLog.
+    private func startStatusLog() {
+        guard LaneTuning.debugLog else { return }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.setEventHandler { [weak self] in
+            guard let self = self else { return }
+            let thermal: String
+            switch ProcessInfo.processInfo.thermalState {
+            case .nominal: thermal = "nominal"
+            case .fair: thermal = "fair"
+            case .serious: thermal = "serious"
+            case .critical: thermal = "critical"
+            @unknown default: thermal = "?"
+            }
+            let level = UIDevice.current.batteryLevel
+            let battery = level < 0 ? "?" : String(format: "%.0f%%", level * 100)
+            let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+            print("[Thermal] state=\(thermal) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) battery=\(battery)\(charging ? "(sạc)" : "") fps=\(self.appliedFps) mode=\(self.performanceMode.rawValue) recording=\(self.isRecording)")
+        }
+        timer.resume()
+        statusLogTimer = timer
     }
 
     // MARK: - Detections (thread-safe)
@@ -177,6 +234,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         laneEstimator.patternOverride = LaneRunPattern(string: settings.laneRunPattern)
         detectMng.mode = DetectMng.Mode(dartKey: settings.detectScheduleMode)
         performanceMode = PerformanceMode(dartKey: settings.performanceMode)
+        applyFrameRate()
         if !needsLaneDetection { cachedLaneShape = nil }
         if !needsCarDetection { threatAnalyzer.reset() }
     }
@@ -258,6 +316,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 connection.videoOrientation = .portrait
             }
             self.captureSession.commitConfiguration()
+            self.appliedFps = 0          // Đổi preset đặt lại fps của camera: đặt lại theo chế độ hiệu suất
+            self.applyFrameRate()
         }
     }
 
@@ -510,6 +570,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if captureSession.canAddInput(input) {
             captureSession.addInput(input)
         }
+        captureDevice = backCamera
 
         videoOutput.alwaysDiscardsLateVideoFrames = true
         videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
@@ -524,6 +585,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
 
         captureSession.commitConfiguration()
+        applyFrameRate()
         textureId = textureRegistry.register(self)
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -546,7 +608,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             orientation: resolvedOrientation,
             width: dims.width,
             height: dims.height,
-            bitrate: dims.bitrate
+            bitrate: Int(Double(dims.bitrate) * performanceMode.videoBitrateScale),   // Hệ số theo chế độ hiệu suất (VideoPolicy)
+            frameRate: performanceMode.videoFps
         )
 
         if success {

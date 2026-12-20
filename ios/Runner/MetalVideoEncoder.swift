@@ -15,7 +15,8 @@ class MetalVideoEncoder {
         orientation: AVCaptureVideoOrientation,
         width: Int = 1080,
         height: Int = 1920,
-        bitrate: Int = 6_000_000
+        bitrate: Int = 6_000_000,
+        frameRate: Double = 30
     ) -> Bool {
         try? FileManager.default.removeItem(at: outputURL)
 
@@ -28,6 +29,7 @@ class MetalVideoEncoder {
                 AVVideoHeightKey: height,
                 AVVideoCompressionPropertiesKey: [
                     AVVideoAverageBitRateKey: bitrate,
+                    AVVideoExpectedSourceFrameRateKey: frameRate,
                     AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
                 ]
             ]

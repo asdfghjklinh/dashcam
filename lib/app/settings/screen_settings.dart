@@ -26,82 +26,8 @@ class ScreenSettings extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           children: [
             _SectionCard(
-              title: 'Hiển thị & Ghi hình',
-              children: [
-                ListenableBuilder(
-                  listenable: AppSet.instance,
-                  builder: (context, _) {
-                    final l10n = AppLocalizations.of(context);
-                    return ListTile(
-                      title: Text(l10n.appLanguage), // hoặc nhãn ngôn ngữ trong .arb của bạn
-                      trailing: WidgetRotatedDropdown<AppLanguage>(
-                        value: AppSet.language,
-                        items: AppLanguage.values,
-                        labelBuilder: (opt) => opt.label,
-                        onChanged: AppSet.setLanguage,
-                      ),
-                    );
-                  },
-                ),
-
-                ListTile(
-                  title: Text(l10n.labelOrientation),
-                  subtitle: Text(settings.orientation.label),
-                  trailing: WidgetRotatedDropdown<AppOrientation>(
-                    value: settings.orientation,
-                    items: AppOrientation.values,
-                    labelBuilder: (opt) => opt.label,
-                    onChanged: settings.setScreenOrientation,
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('Độ phân giải video'),
-                  subtitle: Text(settings.resolution.label),
-                  trailing: WidgetRotatedDropdown<VideoResolution>(
-                    value: settings.resolution,
-                    items: VideoResolution.values,
-                    labelBuilder: (res) => res.label,
-                    onChanged: settings.setVideoResolution,
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('Đơn vị tốc độ'),
-                  subtitle: Text(
-                    'Hiển thị tốc độ & khoảng cách theo ${settings.speedUnit.label}',
-                  ),
-                  trailing: WidgetRotatedDropdown<SpeedUnit>(
-                    value: settings.speedUnit,
-                    items: SpeedUnit.values,
-                    labelBuilder: (unit) => unit.label,
-                    onChanged: settings.setSpeedUnit,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _SectionCard(
               title: 'Hỗ trợ lái xe ADAS',
               children: [
-                ListTile(
-                  title: const Text('Loại đường'),
-                  subtitle: Text(settings.roadType.label),
-                  trailing: WidgetRotatedDropdown<RoadType>(
-                    value: settings.roadType,
-                    items: RoadType.values,
-                    labelBuilder: (opt) => opt.label,
-                    onChanged: settings.setRoadType,
-                  ),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  title: const Text('Cảnh báo khoảng cách an toàn'),
-                  subtitle: const Text('Thông báo khi xe phía trước quá gần'),
-                  value: settings.soundDistanceAlert,
-                  onChanged: settings.setSoundDistanceAlert,
-                ),
-                const Divider(height: 1),
                 ListTile(
                   title: const Text('Nhận diện xe phía trước'),
                   subtitle: Text(settings.aiDetectCar.labelLong),
@@ -147,38 +73,91 @@ class ScreenSettings extends StatelessWidget {
                   value: settings.showLaneBounding,
                   onChanged: settings.setShowLaneBounding,
                 ),
-                // Container(
-                //   margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                //   padding: const EdgeInsets.all(12),
-                //   decoration: BoxDecoration(
-                //     color: Colors.amber.withValues(alpha: 0.12),
-                //     borderRadius: BorderRadius.circular(12),
-                //     border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
-                //   ),
-                //   child: Column(
-                //     crossAxisAlignment: CrossAxisAlignment.start,
-                //     children: [
-                //       Material(
-                //         color: Colors.transparent,
-                //         child: SwitchListTile(
-                //           contentPadding: EdgeInsets.zero,
-                //           title: const Text('Cảnh báo trên màn hình'),
-                //           value: settings.showLaneBounding,
-                //           onChanged: settings.setShowLaneBounding,
-                //         ),
-                //       ),
-                //       Material(
-                //         color: Colors.transparent,
-                //         child: SwitchListTile(
-                //           contentPadding: EdgeInsets.zero,
-                //           title: const Text('Cảnh báo âm thanh'),
-                //           value: settings.soundAlert,
-                //           onChanged: settings.setSoundAlert,
-                //         ),
-                //       ),
-                //     ],
-                //   ),
-                // ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Cảnh báo khoảng cách an toàn (BETA)'),
+                  subtitle: const Text('Thông báo khi xe phía trước quá gần'),
+                  value: settings.soundDistanceAlert,
+                  onChanged: settings.setSoundDistanceAlert,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: const Text('Loại đường'),
+                  subtitle: Text(settings.roadType.label),
+                  trailing: WidgetRotatedDropdown<RoadType>(
+                    value: settings.roadType,
+                    items: RoadType.values,
+                    labelBuilder: (opt) => opt.label,
+                    onChanged: settings.setRoadType,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _SectionCard(
+              title: 'Hiển thị & Ghi hình',
+              children: [
+                ListenableBuilder(
+                  listenable: AppSet.instance,
+                  builder: (context, _) {
+                    final l10n = AppLocalizations.of(context);
+                    return ListTile(
+                      title: Text(l10n.appLanguage), // hoặc nhãn ngôn ngữ trong .arb của bạn
+                      trailing: WidgetRotatedDropdown<AppLanguage>(
+                        value: AppSet.language,
+                        items: AppLanguage.values,
+                        labelBuilder: (opt) => opt.label,
+                        onChanged: AppSet.setLanguage,
+                      ),
+                    );
+                  },
+                ),
+
+                ListTile(
+                  title: Text(l10n.labelOrientation),
+                  subtitle: Text(settings.orientation.label),
+                  trailing: WidgetRotatedDropdown<AppOrientation>(
+                    value: settings.orientation,
+                    items: AppOrientation.values,
+                    labelBuilder: (opt) => opt.label,
+                    onChanged: settings.setScreenOrientation,
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: const Text('Độ phân giải video'),
+                  subtitle: Text(settings.resolution.label),
+                  trailing: WidgetRotatedDropdown<VideoResolution>(
+                    value: settings.resolution,
+                    items: VideoResolution.values,
+                    labelBuilder: (res) => res.label,
+                    onChanged: settings.setVideoResolution,
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: const Text('Hiệu suất'),
+                  subtitle: Text(settings.performanceMode.label),
+                  trailing: WidgetRotatedDropdown<PerformanceMode>(
+                    value: settings.performanceMode,
+                    items: PerformanceMode.values,
+                    labelBuilder: (res) => res.label,
+                    onChanged: settings.setPerformanceMode,
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: const Text('Đơn vị tốc độ'),
+                  subtitle: Text(
+                    'Hiển thị tốc độ & khoảng cách theo ${settings.speedUnit.label}',
+                  ),
+                  trailing: WidgetRotatedDropdown<SpeedUnit>(
+                    value: settings.speedUnit,
+                    items: SpeedUnit.values,
+                    labelBuilder: (unit) => unit.label,
+                    onChanged: settings.setSpeedUnit,
+                  ),
+                ),
               ],
             ),
           ],

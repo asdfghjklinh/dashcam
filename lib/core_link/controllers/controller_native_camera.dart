@@ -20,6 +20,7 @@ class ControllerNativeCamera {
       'boundingLabel': settings.boundingLabel.key,
       'aiDetectLane': settings.aiDetectLane.key,
       'showLaneBounding': settings.showLaneBounding,
+      'performanceMode': settings.performanceMode.key,
     };
   }
 

@@ -44,7 +44,7 @@ struct LaneModelOutput {
 /// ngang mặc định trọn khung), luôn cùng tỉ lệ 16:9, được co về kích thước đầu vào.
 ///
 /// Đầu ra: `lane_mask` (bắt buộc) và `road_mask` (tuỳ chọn, dùng để tìm mép táp lô và giới hạn xa).
-/// Chạy trên CPU + Neural Engine (không dùng GPU). Mọi hàm gọi từ một queue duy nhất (queue của LaneEstimator).
+/// Nhân chạy theo LaneTuning.modelCompute (mặc định .all). Mọi hàm gọi từ một queue duy nhất (queue của LaneEstimator).
 final class LaneModelDetector {
     private let modelName: String
     private var model: MLModel?

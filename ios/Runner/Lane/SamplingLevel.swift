@@ -40,8 +40,9 @@ enum LaneTuning {
     /// In dòng [LaneDbg] cho mỗi lần xử lý (hướng, vùng đưa vào model, tỉ lệ pixel dương, số điểm, có thấy vạch trái/phải ...). Tắt khi phát hành.
     static var debugLog = true
 
-    /// Nhân phần cứng cho model làn (CoreML). Mặc định Neural Engine (+CPU): thường tiết kiệm điện / ít nóng nhất cho mạng tích chập fp16
-    /// và không tranh GPU với overlay Metal, bộ mã hoá video và detector xe (TFLite Metal delegate). Đổi để A/B trên máy thật.
+    /// Nhân phần cứng cho model làn (CoreML). Mặc định `.all` (CPU + GPU + Neural Engine, Core ML tự chia theo lớp).
+    /// Đo trên iPhone 11 Pro Max (Release): predict .all ~86-97 ms, .neuralEngine ~198 ms (conv giãn nở 8/16 và khối attention không chạy được trên ANE
+    /// nên rơi xuống CPU, 18 lần chuyển nhân). Đổi để A/B trên máy thật (đo cả pin / nhiệt).
     static var modelCompute: LaneComputeChoice = .all
 
     /// In 1 lần khi nạp model: từng lớp chạy trên CPU/GPU/ANE (MLComputePlan, iOS 17.4+). Xem ComputePlanReport.swift. Tắt khi phát hành.

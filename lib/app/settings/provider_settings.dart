@@ -152,6 +152,23 @@ enum BoundingLabel {
   }
 }
 
+enum PerformanceMode {
+  powerSaving('powerSaving', 'Tiết Kiệm Pin'),
+  normal('normal', 'Bình Thường'),
+  performance('performance', 'Nâng Cao Hiệu Suất');
+
+  final String key;
+  final String label;
+  const PerformanceMode(this.key, this.label);
+
+  static PerformanceMode fromKey(String? key) {
+    return PerformanceMode.values.firstWhere(
+          (e) => e.key == key,
+      orElse: () => PerformanceMode.normal,
+    );
+  }
+}
+
 class ProviderSettings extends ChangeNotifier {
   SharedPreferences? _prefs;
   
@@ -168,6 +185,7 @@ class ProviderSettings extends ChangeNotifier {
   static const _kBoundingLabel = 'setting_bounding_label';
   static const _kAiDetectLane = 'setting_ai_detect_lane';
   static const _kShowLaneBounding = 'setting_show_lane_bounding';
+  static const _kPerformanceMode = 'setting_Performance_Mode';
 
   // Constant
   static const double thumbSizeMin = 20.0;
@@ -188,6 +206,7 @@ class ProviderSettings extends ChangeNotifier {
   BoundingLabel _boundingLabel = BoundingLabel.distance;
   AiDetectLane _aiDetectLane = AiDetectLane.veryLow;
   bool _showLaneBounding = true;
+  PerformanceMode _performanceMode = PerformanceMode.normal;
 
   // Get function
   double get thumbSize => _thumbSize;
@@ -202,6 +221,7 @@ class ProviderSettings extends ChangeNotifier {
   BoundingLabel get boundingLabel => _boundingLabel;
   AiDetectLane get aiDetectLane => _aiDetectLane;
   bool get showLaneBounding => _showLaneBounding;
+  PerformanceMode get performanceMode => _performanceMode;
 
   Future<void> loadSettings() async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -220,6 +240,7 @@ class ProviderSettings extends ChangeNotifier {
     _boundingLabel = BoundingLabel.fromKey(prefs.getString(_kBoundingLabel));
     _aiDetectLane = AiDetectLane.fromKey(prefs.getString(_kAiDetectLane));
     _showLaneBounding = prefs.getBool(_kShowLaneBounding) ?? true;
+    _performanceMode = PerformanceMode.fromKey(prefs.getString(_kPerformanceMode));
 
     notifyListeners();
   }
@@ -328,6 +349,12 @@ class ProviderSettings extends ChangeNotifier {
     }
     notifyListeners();
     await _prefs?.setBool(_kShowLaneBounding, value);
+  }
+
+  Future<void> setPerformanceMode(PerformanceMode value) async {
+    _performanceMode = value;
+    notifyListeners();
+    await _prefs?.setString(_kPerformanceMode, value.key);
   }
 }
 
