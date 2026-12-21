@@ -1,5 +1,7 @@
 // File: lib/app/home/screen_home.dart
 
+import 'package:dashcam/core_link/sound_mng.dart';
+import 'package:dashcam/core_link/z_debug/debug_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:dashcam/app/app_tab_bar.dart';
@@ -25,9 +27,33 @@ class _ScreenHomeState extends State<ScreenHome> {
   ProviderSettings? _settings;
   bool _isCameraInitialized = false;
 
+  late final SoundManager _soundManager;
+
   @override
   void initState() {
     super.initState();
+    _soundManager = SoundManager();
+    _initSoundAndListener();
+  }
+
+  Future<void> _initSoundAndListener() async {
+    await _soundManager.initialize();
+    if (!mounted) return;
+
+    ControllerNativeCamera.listenNativeEvents(
+      onSafetyAlert: (rawAlert) {
+        if (!mounted) return;
+        // final soundAlert = alert['soundAlert'] as bool? ?? true;
+        // if (soundAlert) {
+        //   _beepPlayer.playPipPip();
+        // }
+        final payload = SafetyAlertPayload.fromMap(rawAlert);
+        if (payload.soundAlert) {
+          zLog('------> onSafetyAlert: payload=$rawAlert)');
+          _soundManager.play();
+        }
+      },
+    );
   }
 
   @override
@@ -95,6 +121,7 @@ class _ScreenHomeState extends State<ScreenHome> {
   @override
   void dispose() {
     _settings?.removeListener(_onSettingsChanged);
+    _soundManager.dispose();
     super.dispose();
   }
 
