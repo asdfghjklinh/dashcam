@@ -104,7 +104,7 @@ class _ZDebugSectionState extends State<ZDebugSection> {
             ),
             Expanded(
               child:
-              OutlinedButton.icon(
+              ElevatedButton.icon(
                 onPressed: _isLoading ? null : _deleteLog,
                 label: const Text('Del'),
               ),

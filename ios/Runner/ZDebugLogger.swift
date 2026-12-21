@@ -9,7 +9,7 @@ import Foundation
 
 final class ZDebugLogger {
     static let shared = ZDebugLogger()
-    private let fileName = "z_debug_ios.log"
+    private let fileName = "z_debug_ios.dart"
     private let separator = "・"
     private let queue = DispatchQueue(label: "com.example.app.zdebug.ios.file", qos: .utility)
 

@@ -18,10 +18,10 @@ void zLog(Object? message) {
 }
 
 enum LogSummaryType {
-  fullLine('z_debug_summary_full_line.log'), // 2026-12-20T14:54:24.770・main.dart:18 => [DART] Main run!
-  onlyTime('z_debug_summary_only_time.log'), // 14:54:24.770・main.dart:18 => [DART] Main run!
-  onlyFile('z_debug_summary_only_file.log'), // main.dart:18 => [DART] Main run!
-  onlyText('z_debug_summary_only_text.log'); // [DART] Main run!
+  fullLine('z_debug_summary_full_line.dart'), // 2026-12-20T14:54:24.770・main.dart:18 => [DART] Main run!
+  onlyTime('z_debug_summary_only_time.dart'), // 14:54:24.770・main.dart:18 => [DART] Main run!
+  onlyFile('z_debug_summary_only_file.dart'), // main.dart:18 => [DART] Main run!
+  onlyText('z_debug_summary_only_text.dart'); // [DART] Main run!
 
   const LogSummaryType(this.fileName);
   final String fileName;
@@ -69,8 +69,8 @@ final class DebugProvider {
   DebugProvider._();
   static final DebugProvider instance = DebugProvider._();
 
-  static const String _dartLogFileName = 'z_debug_dart.log';
-  static const String _iosLogFileName = 'z_debug_ios.log';
+  static const String _dartLogFileName = 'z_debug_dart.dart';
+  static const String _iosLogFileName = 'z_debug_ios.dart';
   static const String _separator = '・';
 
   static final RegExp _dartFrameRegex = RegExp(
