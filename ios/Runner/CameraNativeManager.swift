@@ -118,7 +118,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     /// Chỉ gửi khi: soundDistanceAlert bật VÀ nhận diện xe + làn đều không "turnOff" VÀ có xe CÙNG LÀN vi phạm.
     /// Payload: distance, unit ("m"|"ft"), reason ("distance"|"ttc"), laneConfidence (Int). Dart phát tiếng píp píp.
-    /// (soundAlert / screenAlert luôn true, giữ lại cho tương thích mã Dart cũ)
+    /// (soundAlert luôn true. Khung / khoảng cách đỏ khi vi phạm do native tự vẽ, không có cờ gửi lên Dart)
     var onSafetyAlert: (([String: Any]) -> Void)?
     /// Payload: enabled, trusted, confidence, minConfidence, source
     var onLaneStatus: (([String: Any]) -> Void)?
@@ -224,23 +224,27 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// Thời gian ước lượng dừng sau khi đạp phanh = v / a, a = 7 m/s² (đường khô, ~0.7g). Ước lượng, chỉnh theo ý.
     private let brakingDecelMps2 = 7.0
 
+    // QUY TẮC CHẠY MODEL (tầng Dart có thể gửi mức lấy mẫu bật nhưng không có chức năng nào dùng kết quả: native khi đó KHÔNG chạy model):
+    //   Cảnh báo khoảng cách an toàn (soundDistanceAlert) chỉ có hiệu lực khi aiDetectCar VÀ aiDetectLane đều khác "turnOff".
+    //   Model xe chạy khi aiDetectCar bật VÀ (hiện khung xe | hiện nhãn | cảnh báo).
+    //   Model làn chạy khi aiDetectLane bật VÀ (hiện làn | cảnh báo) [+ khi có xe hiển thị, nếu LaneTuning.laneAssistsCarClassification].
+    //   Khung đỏ / khoảng cách đỏ khi vi phạm (trước đây "screenAlert") và tiếng píp đều thuộc về Cảnh báo: chỉ có khi cảnh báo hiệu lực.
+
     private var isCarSamplingOn: Bool { settings.aiDetectCar != .turnOff }
     private var isLaneSamplingOn: Bool { settings.aiDetectLane != .turnOff }
 
-    /// Đánh giá vi phạm (khung đỏ + cảnh báo) cần biết xe LẪN làn, nên chỉ có khi cả hai đều bật.
-    private var isViolationCheckOn: Bool { isCarSamplingOn && isLaneSamplingOn }
-
-    /// Tiếng píp chỉ phát khi bật cài đặt VÀ cả nhận diện xe lẫn làn không tắt
-    private var isSoundAlertOn: Bool { settings.soundDistanceAlert && isViolationCheckOn }
+    /// Cảnh báo khoảng cách an toàn có hiệu lực: người dùng bật VÀ cả nhận diện xe lẫn làn không "turnOff" (cần xe + làn để biết xe CÙNG LÀN)
+    private var isSafetyAlertOn: Bool { settings.soundDistanceAlert && isCarSamplingOn && isLaneSamplingOn }
 
     /// Chạy model xe chỉ khi có thứ dùng đến kết quả (khung, nhãn hoặc cảnh báo) -> tiết kiệm pin
     private var needsCarDetection: Bool {
-        isCarSamplingOn && (settings.showCarBounding || settings.boundingLabel != .turnOff || isSoundAlertOn)
+        isCarSamplingOn && (settings.showCarBounding || settings.boundingLabel != .turnOff || isSafetyAlertOn)
     }
 
-    /// Làn cần cho: vẽ làn, cảnh báo, hoặc phân loại xe (ẩn xe ngược chiều / xe đỗ lề đường)
+    /// Chạy model làn chỉ khi có thứ dùng đến kết quả: vẽ làn hoặc cảnh báo (tuỳ chọn: phân loại xe hiển thị, mặc định tắt)
     private var needsLaneDetection: Bool {
-        isLaneSamplingOn && (settings.showLaneBounding || isSoundAlertOn || needsCarDetection)
+        isLaneSamplingOn && (settings.showLaneBounding || isSafetyAlertOn
+                             || (LaneTuning.laneAssistsCarClassification && needsCarDetection))
     }
 
     private func refreshDerivedSettings() {
@@ -529,8 +533,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             "unit": isMetric ? "m" : "ft",
             "reason": alert.reason,
             "laneConfidence": laneConfidence,
-            "soundAlert": true,
-            "screenAlert": true
+            "soundAlert": true
         ])
     }
 
@@ -706,7 +709,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 tracks: detections(for: overlayOrientation),
                 corridor: corridor,
                 settings: ThreatSettings(
-                    safetyAlertEnabled: isViolationCheckOn,
+                    safetyAlertEnabled: isSafetyAlertOn,
                     laneDetectionEnabled: laneOn,
                     minLaneConfidence: laneTrustMinConfidence
                 ),
@@ -716,8 +719,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             )
             objectsToDraw = result.visibleObjects
 
-            // Chỉ phát tín hiệu píp khi bật cài đặt; khung đỏ thì hiện bất cứ khi nào vi phạm (cần xe + làn)
-            if isSoundAlertOn {
+            // Cảnh báo (píp + khung đỏ) chỉ có khi isSafetyAlertOn: cần cài đặt bật + cả hai model xe, làn không "turnOff"
+            if isSafetyAlertOn {
                 emitAlertIfNeeded(result.alert, laneConfidence: corridor?.confidence ?? 0)
             }
         } else {

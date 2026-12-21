@@ -104,7 +104,7 @@ enum LiveLoadMeter {
 /// Khi nào đo: (1) chưa có kết quả đã lưu (chưa đo xong mọi nhân), (2) kết quả đã lưu ứng với bản iOS cũ, hoặc (3) Dart yêu cầu (`measureCompute: true`).
 /// Dart gửi `measureCompute: false` thì không tự đo (vẫn dùng kết quả đã lưu / `.all`); không gửi thì tự đo khi cần.
 ///
-/// Cách đo: chạy riêng từng nhân `.all`, `.neuralEngine`, `.cpuAndGPU`, `.cpuOnly`: nạp model, đưa ảnh giả 640x360, bỏ vài mẫu đầu rồi lấy mẫu
+/// Cách đo: chạy riêng từng nhân `.cpuAndGPU` (mặc định), `.all`, `.neuralEngine`, `.cpuOnly`: nạp model, đưa ảnh giả 640x360, bỏ vài mẫu đầu rồi lấy mẫu
 /// thời gian predict. Đồng thời (camera chạy thật, nếu có) ghi tải thật của pipeline: frame/s, xe/s, thời gian detector xe (xem LiveLoadMeter),
 /// để thấy nhân nào làm detector xe chậm đi vì tranh GPU. Ghi thêm CPU/lần, RAM, nhiệt, pin, và số lớp chạy ở từng nhân (ComputePlanReport).
 /// Chọn: nhỏ nhất theo "chu kỳ" = predict làn (trung vị) + thời gian detector xe (nếu có đủ mẫu). Ngang tốc độ (trong `tieRatio`) thì chọn nhân

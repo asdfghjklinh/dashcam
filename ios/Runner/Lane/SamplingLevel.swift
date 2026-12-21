@@ -46,13 +46,17 @@ enum LaneTuning {
     /// Ghi (zLog) mỗi 5 giây thời gian các bước nặng ([Timing]): car.invoke, lane.predict ... (xem DebugTiming)
     static var timingLog = true
 
+    /// Model làn có chạy để hỗ trợ phân loại xe hiển thị (ẩn xe ngược chiều / xe đỗ lề) khi KHÔNG hiện làn và KHÔNG bật cảnh báo không.
+    /// false (mặc định): làn chỉ chạy để hiện làn hoặc cảnh báo; true: aiDetectLane bật + có xe hiển thị là chạy làn.
+    static var laneAssistsCarClassification = false
+
     /// Tên model làn trong bundle (LaneNetLandscape.mlmodelc)
     static let modelName = "LaneNetLandscape"
 
-    /// Nhân phần cứng cho model làn (CoreML). Mặc định `.all` (CPU + GPU + Neural Engine, Core ML tự chia theo lớp).
+    /// Nhân phần cứng cho model làn (CoreML). Mặc định `.cpuAndGPU` (khởi động); ComputeAutoTuner đo rồi thay bằng nhân tốt nhất cho phiên bản iOS.
     /// Đo trên iPhone 11 Pro Max (Release): predict .all ~86-97 ms, .neuralEngine ~198 ms (conv giãn nở 8/16 và khối attention không chạy được trên ANE
     /// nên rơi xuống CPU, 18 lần chuyển nhân). Đổi để A/B trên máy thật (đo cả pin / nhiệt).
-    static var modelCompute: LaneComputeChoice = .all
+    static var modelCompute: LaneComputeChoice = .cpuAndGPU
 
     /// In 1 lần khi nạp model: từng lớp chạy trên CPU/GPU/ANE (MLComputePlan, iOS 17.4+). Xem ComputePlanReport.swift. Tắt khi phát hành.
     static var printComputePlan = false
@@ -62,11 +66,11 @@ enum LaneTuning {
 }
 
 /// Lựa chọn nhân chạy model làn. `.neuralEngine` cần iOS 16 (thấp hơn tự dùng `.all`).
-/// Thứ tự khai báo = thứ tự ComputeAutoTuner thử (.all đầu tiên). `rawValue` được lưu vào UserDefaults.
+/// Thứ tự khai báo = thứ tự ComputeAutoTuner thử (.cpuAndGPU đầu tiên). `rawValue` được lưu vào UserDefaults.
 enum LaneComputeChoice: String, CaseIterable {
+    case cpuAndGPU          // CPU + GPU (mặc định lúc khởi động, thử đầu tiên)
     case all                // CPU + GPU + Neural Engine: Core ML tự chia theo lớp
     case neuralEngine       // CPU + Neural Engine, không GPU
-    case cpuAndGPU
     case cpuOnly
 
     /// Xếp hạng tiết kiệm điện theo kinh nghiệm (nhỏ = tốt hơn): dùng làm tiêu chí phụ khi tốc độ + CPU gần như bằng nhau
