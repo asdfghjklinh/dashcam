@@ -1,9 +1,0 @@
-{
-  "@@locale": "vi",
-  "appTitle": "Thư viện Media",
-  "appLanguage": "Ngôn ngữ ứng dụng",
-  "darkModeLabel": "Chế độ tối",
-  "greeting": "Xin chào, {userName}!",
-  "itemCount": "{count, plural, =0{Không có mục nào} other{{count} mục}}",
-  "labelOrientation": "Hướng màn hình"
-}

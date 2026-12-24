@@ -1,0 +1,63 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+
+import '../l10n/l10n.dart';
+import '../orientation/view_orientation.dart';
+import '../settings/set_app.dart';
+import '../settings/settings_controller.dart';
+import 'settings_rows.dart';
+import 'settings_section.dart';
+
+/// Theme / language / orientation. Drop into any app's settings screen.
+class GeneralSettingsSection extends StatelessWidget {
+  const GeneralSettingsSection({
+    super.key,
+    required this.setApp,
+    required this.orientation,
+    this.orientationEnabled = true,
+  });
+
+  final SettingsController<SetApp> setApp;
+  final ValueNotifier<ViewOrientation> orientation;
+
+  /// false while the app has locked the orientation (e.g. recording).
+  final bool orientationEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    String label(Enum option) => context.tr('opt.${option.name}');
+
+    return ListenableBuilder(
+      listenable: setApp,
+      builder: (context, _) => SettingsSection(
+        title: context.tr('general.title'),
+        children: [
+          PickerRow<AppThemeMode>(
+            title: context.tr('general.theme'),
+            value: setApp.value.isDarkMode,
+            values: AppThemeMode.values,
+            labelOf: label,
+            orientation: orientation,
+            onChanged: (v) => setApp.update((s) => s.copyWith(isDarkMode: v)),
+          ),
+          PickerRow<AppLanguage>(
+            title: context.tr('general.language'),
+            value: setApp.value.isLanguage,
+            values: AppLanguage.values,
+            labelOf: label,
+            orientation: orientation,
+            onChanged: (v) => setApp.update((s) => s.copyWith(isLanguage: v)),
+          ),
+          PickerRow<OrientationMode>(
+            title: context.tr('general.orientation'),
+            value: setApp.value.orientation,
+            values: OrientationMode.values,
+            labelOf: label,
+            orientation: orientation,
+            enabled: orientationEnabled,
+            onChanged: (v) => setApp.update((s) => s.copyWith(orientation: v)),
+          ),
+        ],
+      ),
+    );
+  }
+}

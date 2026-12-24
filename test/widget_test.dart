@@ -5,22 +5,64 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
-import 'package:flutter/material.dart';
+import 'package:app_kit/app_kit.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:dashcam/dashcam/alert_player.dart';
+import 'package:dashcam/dashcam/camera_bridge.dart';
+import 'package:dashcam/dashcam/dashcam_controller.dart';
+import 'package:dashcam/dashcam/recording_store.dart';
+import 'package:dashcam/dashcam/set_sys.dart';
+import 'package:dashcam/media/gallery_prefs.dart';
+import 'package:dashcam/media/media_reader.dart';
+import 'package:dashcam/media/video_library.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:dashcam/main.dart';
+import 'package:dashcam/app.dart';
 
 void main() {
   testWidgets('Counter increments smoke test', (WidgetTester tester) async {
+    final setApp = SetApp.controller();
+    final setSys = SetSys.controller();
+    final galleryPrefs = GalleryPrefs.controller();
+    await Future.wait([setApp.load(), setSys.load(), galleryPrefs.load()]);
+
+    final bridge = MethodChannelCameraBridge();
+    final orientation = OrientationController(
+      setApp,
+      native: bridge.events.expand(
+            (e) => e is ViewOrientationChanged ? [e.orientation] : const <ViewOrientation>[],
+      ),
+    );
+    final recordings = RecordingStore();
+    final dashcam = DashcamController(
+      bridge: bridge,
+      alerts: AssetAlertPlayer(),
+      recordings: recordings,
+      setApp: setApp,
+      setSys: setSys,
+    );
+
+    final library = VideoLibrary(
+      store: recordings,
+      reader: FileMediaReader(),
+      recordingPath: () => dashcam.activeRecordingPath,
+    );
+
     // Build our app and trigger a frame.
-    await tester.pumpWidget(const DashcamApp());
+    await tester.pumpWidget(DashcamApp(
+      setApp: setApp,
+      setSys: setSys,
+      orientation: orientation,
+      dashcam: dashcam,
+      library: library,
+      galleryPrefs: galleryPrefs,
+    ));
 
     // Verify that our counter starts at 0.
     expect(find.text('0'), findsOneWidget);
     expect(find.text('1'), findsNothing);
 
     // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    await tester.tap(find.byIcon(CupertinoIcons.add));
     await tester.pump();
 
     // Verify that our counter has incremented.

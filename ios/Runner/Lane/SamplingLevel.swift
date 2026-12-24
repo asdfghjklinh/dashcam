@@ -41,10 +41,10 @@ enum LaneTuning {
     static var debugLog = false
 
     /// Ghi (zLog) mỗi 5 giây: [DetectMng] frame/s xe/làn, [Thermal] nhiệt + pin + fps. Dùng để theo dõi khi chạy Release.
-    static var statsLog = true
+    static var statsLog = false
 
     /// Ghi (zLog) mỗi 5 giây thời gian các bước nặng ([Timing]): car.invoke, lane.predict ... (xem DebugTiming)
-    static var timingLog = true
+    static var timingLog = false
 
     /// Model làn có chạy để hỗ trợ phân loại xe hiển thị (ẩn xe ngược chiều / xe đỗ lề) khi KHÔNG hiện làn và KHÔNG bật cảnh báo không.
     /// false (mặc định): làn chỉ chạy để hiện làn hoặc cảnh báo; true: aiDetectLane bật + có xe hiển thị là chạy làn.

@@ -1,0 +1,224 @@
+import 'dart:async';
+
+import 'package:app_kit/app_kit.dart';
+import 'package:flutter/foundation.dart';
+
+import 'alert_player.dart';
+import 'camera_bridge.dart';
+import 'recording_store.dart';
+import 'set_sys.dart';
+
+enum DashcamStatus { starting, ready, failed }
+
+/// The only place that talks to native. Widgets just observe it.
+class DashcamController extends ChangeNotifier {
+  DashcamController({
+    required this.bridge,
+    required this.alerts,
+    required this.recordings,
+    required this.setApp,
+    required this.setSys,
+  }) {
+    _events = bridge.events.listen(_onEvent);
+    setSys.addListener(_syncSettings);
+    setApp.addListener(_syncSettings);
+  }
+
+  final CameraBridge bridge;
+  final AlertPlayer alerts;
+  final RecordingStore recordings;
+  final SettingsController<SetApp> setApp;
+  final SettingsController<SetSys> setSys;
+
+  DashcamStatus status = DashcamStatus.starting;
+  PreviewInfo? preview;
+  DashcamErrorCode? error;
+  String? lastRecordingPath;
+
+  /// The file native is writing right now, so the Gallery can leave it alone.
+  String? activeRecordingPath;
+  bool isRecording = false;
+  bool isBusy = false;
+
+  /// false when the user declined the microphone: video only.
+  bool hasAudio = true;
+
+  /// Separate notifier so the timer does not rebuild the preview.
+  final ValueNotifier<Duration> elapsed = ValueNotifier(Duration.zero);
+
+  /// Latest lane detection state, for any widget that wants to show it.
+  final ValueNotifier<LaneStatus?> laneStatus = ValueNotifier(null);
+
+  late final StreamSubscription<CameraEvent> _events;
+  final Stopwatch _stopwatch = Stopwatch();
+  Timer? _ticker;
+  String _language = 'en';
+  Map<String, Object?> _sentSettings = const {};
+
+  /// Native calls run one at a time, in order.
+  Future<void> _queue = Future.value();
+
+  Future<void> _enqueue(Future<void> Function() job) =>
+      _queue = _queue.then((_) => job()).catchError((Object e, StackTrace stack) {
+        error = e is DashcamException ? e.code : DashcamErrorCode.unknown;
+        FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack));
+        notifyListeners();
+      });
+
+  Map<String, Object?> _settingsPayload() => {
+        ...setSys.value.toJson(),
+        'orientation': setApp.value.orientation.wire,
+        'language': _language,
+      };
+
+  /// Safe to call again after returning from background.
+  Future<void> start() => _enqueue(() async {
+        try {
+          final settings = _settingsPayload();
+          preview = await bridge.initializeCam(settings);
+          _sentSettings = settings;
+          status = DashcamStatus.ready;
+          error = null;
+        } catch (_) {
+          status = DashcamStatus.failed;
+          rethrow;
+        }
+        notifyListeners();
+      });
+
+  void setLanguage(String code) {
+    _language = code;
+    _syncSettings();
+  }
+
+  void _syncSettings() {
+    _enqueue(() async {
+      if (status != DashcamStatus.ready) return; // initializeCam() sends everything
+      final settings = _settingsPayload();
+      if (mapEquals(settings, _sentSettings)) return;
+      await bridge.applySettings(settings);
+      _sentSettings = settings;
+    });
+  }
+
+  Future<void> toggleRecording() async {
+    if (isBusy || status != DashcamStatus.ready) return;
+    isBusy = true;
+    error = null;
+    notifyListeners();
+    await _enqueue(() async {
+      if (isRecording) {
+        try {
+          lastRecordingPath = await bridge.stopRecording();
+        } finally {
+          // Whatever native answered, this file is no longer being written.
+          _setRecording(false);
+        }
+      } else {
+        final path = await recordings.newPath();
+        activeRecordingPath = path;
+        try {
+          hasAudio = await bridge.startRecording(path);
+        } catch (_) {
+          activeRecordingPath = null;
+          rethrow;
+        }
+        _setRecording(true);
+      }
+    });
+    isBusy = false;
+    notifyListeners();
+  }
+
+  /// Handles the cabin audio switch. Returns false when only the system
+  /// Settings can grant the microphone, so the UI should offer to open them.
+  Future<bool> setRecordAudio(bool enabled) async {
+    if (!enabled) {
+      await _saveRecordAudio(false);
+      return true;
+    }
+    try {
+      var permission = await bridge.microphonePermission();
+      if (permission == MicrophonePermission.denied) return false;
+      if (permission == MicrophonePermission.notDetermined) {
+        permission = await bridge.requestMicrophonePermission();
+      }
+      await _saveRecordAudio(permission == MicrophonePermission.granted);
+    } on DashcamException catch (e) {
+      error = e.code;
+      notifyListeners();
+    }
+    return true;
+  }
+
+  /// Keeps the user's intent: iOS may restart the app when the permission
+  /// changes. If it is still denied, the next initialize turns this off.
+  Future<void> openMicrophoneSettings() async {
+    await _saveRecordAudio(true);
+    try {
+      await bridge.openAppSettings();
+    } on DashcamException catch (e) {
+      error = e.code;
+      await _saveRecordAudio(false);
+      notifyListeners();
+    }
+  }
+
+  Future<void> _saveRecordAudio(bool value) =>
+      setSys.update((s) => s.copyWith(recordAudio: value));
+
+  void _setRecording(bool value) {
+    if (isRecording == value) return;
+    isRecording = value;
+    if (!value) activeRecordingPath = null;
+    _ticker?.cancel();
+    _stopwatch
+      ..stop()
+      ..reset();
+    elapsed.value = Duration.zero;
+    if (value) {
+      _stopwatch.start();
+      _ticker = Timer.periodic(
+        const Duration(milliseconds: 200),
+        (_) => elapsed.value = Duration(seconds: _stopwatch.elapsed.inSeconds),
+      );
+    }
+    notifyListeners();
+  }
+
+  void _onEvent(CameraEvent event) {
+    switch (event) {
+      case SafetyAlert(:final reason):
+        alerts.play(reason);
+      case LaneStatus():
+        laneStatus.value = event;
+      case PreviewChanged(preview: final next):
+        preview = next;
+        notifyListeners();
+      case RecordingChanged(isRecording: final value, :final path):
+        if (path != null) lastRecordingPath = path;
+        _setRecording(value);
+      case ViewOrientationChanged():
+        break; // consumed by OrientationController
+      case MicrophonePermissionChanged(:final permission):
+        if (permission == MicrophonePermission.denied && setSys.value.recordAudio) {
+          _saveRecordAudio(false);
+        }
+      case CameraFailure(error: final failure):
+        error = failure.code;
+        notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    setSys.removeListener(_syncSettings);
+    setApp.removeListener(_syncSettings);
+    _ticker?.cancel();
+    _events.cancel();
+    bridge.dispose();
+    elapsed.dispose();
+    laneStatus.dispose();
+    super.dispose();
+  }
+}

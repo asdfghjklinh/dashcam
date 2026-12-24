@@ -31,6 +31,12 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # 0. chế độ tối, ngôn ngữ, hướng màn hình, appbar và tabbar, lưu cài đặt,
+  # các dòng cài đặt kiểu iOS và SetApp. (dùng lại cho app khác)
+  app_kit:
+    path: packages/app_kit
+  z_debug:
+    path: ./z_debug
   # 1. Định vị GPS & Vận tốc real-time
   geolocator: ^14.0.3
   # 2. Quản lý Quyền (Camera, Location, Storage)
@@ -50,16 +56,17 @@ dependencies:
   native_device_orientation: ^2.1.3
   sensors_plus: ^7.1.0
   # 9. Tạo Thumbnail tĩnh cho video đã quay
-  get_thumbnail_video: ^0.7.3
+  fc_native_video_thumbnail: ^3.0.1
   # 10. Thư viện chia sẻ file (Share sheet)
   share_plus: ^13.3.0
   # 11. Localizable
-  flutter_localizations:
-    sdk: flutter
+#  flutter_localizations:
+#    sdk: flutter
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  cupertino_ui: ^1.1.8
 
 dev_dependencies:
   flutter_test:
@@ -83,8 +90,8 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # Generate localizable files
-  generate: true
+#  # Generate localizable files
+#  generate: true
 
   # To add assets to your application, add an assets section, like this:
   assets:
@@ -92,6 +99,7 @@ flutter:
   #   - images/a_dot_ham.jpeg
     - assets/models/
     - assets/sounds/
+    - assets/images/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

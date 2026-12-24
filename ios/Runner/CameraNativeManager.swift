@@ -10,6 +10,7 @@ import UIKit
 // Khoá nhận từ Dart (xem ControllerNativeCamera._buildSettingsPayload):
 //   resolution: "360p" | "480p" | "540p" | "720p" | "1080p" | "1440p" | "4k"
 //   orientation: "portrait" | "landscape" | "auto"
+//      Native quyết định hướng cho CẢ text overlay và UI Dart (xem emitViewOrientationIfNeeded). Khi đang quay thì khoá.
 //   speedUnit: "kmh" | "mph"          roadType: "street" | "highway"
 //   aiDetectCar / aiDetectLane: "turnOff" | "veryLow" | "low" | "medium" | "high" | "veryHigh"  (tần suất lấy mẫu)
 //   boundingLabel: "turnOff" | "distance" | "stopTime" | "showBoth"
@@ -42,6 +43,7 @@ enum BoundingLabelMode: String {
 
 struct DashcamRuntimeSettings {
     var resolution: String = "720p"
+    var recordAudio: Bool = true
     var orientation: String = "auto"
     var appName: String = "Dashcam"
     var speedUnit: String = "kmh"
@@ -58,7 +60,7 @@ struct DashcamRuntimeSettings {
     var measureCompute: Bool? = nil
 }
 
-class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
+class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, CLLocationManagerDelegate, FlutterTexture {
     private let captureSession = AVCaptureSession()
     private var videoOutput = AVCaptureVideoDataOutput()
     private var textureRegistry: FlutterTextureRegistry
@@ -122,6 +124,24 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     var onSafetyAlert: (([String: Any]) -> Void)?
     /// Payload: enabled, trusted, confidence, minConfidence, source
     var onLaneStatus: (([String: Any]) -> Void)?
+    
+    var onPreviewChanged: (([String: Any]) -> Void)?
+    var onRecordingStopped: (([String: Any]) -> Void)?    // Native tự dừng ghi
+    var onError: ((DashcamError) -> Void)?
+    /// Hướng UI Dart cần xoay theo: {orientation}. Không gửi khi cài đặt Dọc hoặc đang quay.
+    var onViewOrientation: (([String: Any]) -> Void)?
+    private var lastSentOrientation: String?
+    private var overlayLocale = Locale.autoupdatingCurrent   // Theo ngôn ngữ app
+
+    private let frameQueue = DispatchQueue(label: "camera.frame.queue", qos: .userInitiated)
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private var audioInput: AVCaptureDeviceInput?          // Chỉ gắn trong lúc quay
+    private var isStartingRecording = false
+
+    private let sessionQueue = DispatchQueue(label: "camera.session.queue")
+    private var recordingURL: URL?
+    private var sessionObservers: [NSObjectProtocol] = []
+    private var formatObservation: NSKeyValueObservation?
 
     init(textureRegistry: FlutterTextureRegistry) {
         self.textureRegistry = textureRegistry
@@ -269,6 +289,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         let oldOrientation = settings.orientation
 
         if let v = args["resolution"] as? String { settings.resolution = v.lowercased() }
+        if let v = args["recordAudio"] as? Bool { settings.recordAudio = v }
         if let v = args["orientation"] as? String { settings.orientation = v.lowercased() }
         if let v = args["appName"] as? String, !v.isEmpty { settings.appName = v }
         if let v = args["speedUnit"] as? String { settings.speedUnit = v.lowercased() }
@@ -279,11 +300,17 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         if let v = args["boundingLabel"] as? String { settings.boundingLabel = BoundingLabelMode(dartKey: v) }
         if let v = args["aiDetectLane"] as? String { settings.aiDetectLane = SamplingLevel(dartKey: v) }
         if let v = args["showLaneBounding"] as? Bool { settings.showLaneBounding = v }
+        if let v = args["language"] as? String {
+            overlayLocale = Locale(identifier: v == "vi" ? "vi_VN" : "en_US")
+            updateTimestampString()
+        }
         if args.keys.contains("performanceMode") { settings.performanceMode = args["performanceMode"] as? String }
         if args.keys.contains("measureCompute") {
             let previous = settings.measureCompute
-            settings.measureCompute = args["measureCompute"] as? Bool
-            ComputeAutoTuner.applyDartRequest(settings.measureCompute, previous: previous)
+            settings.measureCompute = args["measureCompute"] as? Bool   // NSNull -> nil
+            if settings.measureCompute != previous {
+                ComputeAutoTuner.applyDartRequest(settings.measureCompute, previous: previous)
+            }
         }
         if args.keys.contains("laneRunPattern") { settings.laneRunPattern = args["laneRunPattern"] as? String }
         if args.keys.contains("detectScheduleMode") { settings.detectScheduleMode = args["detectScheduleMode"] as? String }
@@ -296,8 +323,9 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         refreshDerivedSettings()
 
-        if !isRecording && oldOrientation != settings.orientation {
-            lockedRecordingOverlayOrientation = nil
+        if oldOrientation != settings.orientation {
+            lastSentOrientation = nil          // Gửi lại dù giá trị trùng lần trước
+            emitViewOrientationIfNeeded()
         }
 
         if textureId != -1 && oldResolution != settings.resolution {
@@ -336,7 +364,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     private func updateSessionPreset(_ preset: AVCaptureSession.Preset) {
         guard captureSession.canSetSessionPreset(preset) else { return }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        sessionQueue.async { [weak self] in          // Cùng hàng đợi với lúc gắn / nhả micro
             guard let self = self else { return }
             self.captureSession.beginConfiguration()
             self.captureSession.sessionPreset = preset
@@ -417,14 +445,14 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                         newOrientation = .landscapeRight
                     }
                 } else {
-                    if g.y > 0.3 {
-                        newOrientation = .portraitUpsideDown
-                    } else if g.y < -0.3 {
+                    // Dọc ngược không hỗ trợ: g.y > 0.3 thì giữ hướng cũ
+                    if g.y < -0.3 {
                         newOrientation = .portrait
                     }
                 }
                 if newOrientation != self.currentDeviceOrientation {
                     self.currentDeviceOrientation = newOrientation
+                    self.emitViewOrientationIfNeeded()
                 }
 
                 // Tốc độ quay quanh trục thẳng đứng (trục lên = -gravity), dương = quay trái
@@ -454,7 +482,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     private func updateTimestampString() {
-        dateFormatter.locale = Locale.autoupdatingCurrent
+        dateFormatter.locale = overlayLocale
         dateFormatter.timeZone = TimeZone.autoupdatingCurrent
         currentTelemetry.timestampString = dateFormatter.string(from: Date())
     }
@@ -476,16 +504,33 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         currentDeviceOrientation == .landscapeLeft || currentDeviceOrientation == .landscapeRight
     }
 
+    /// Quy tắc hướng DUY NHẤT cho text overlay, nhận diện và UI Dart.
+    /// Quy ước như cảm biến ở trên: .landscapeLeft = đầu máy sang trái (cổng sạc sang phải).
     private func resolveOverlayOrientation() -> AVCaptureVideoOrientation {
+        // Đang quay: khoá, kể cả khi cài đặt bị đổi giữa chừng (file đã chốt hướng)
+        if let locked = lockedRecordingOverlayOrientation { return locked }
+
         let mode = settings.orientation
         if mode == "portrait" { return .portrait }
-
-        if isRecording, let locked = lockedRecordingOverlayOrientation {
-            return locked
-        }
-
         if isDeviceLandscape { return currentDeviceOrientation }
         return mode == "landscape" ? .landscapeLeft : .portrait
+    }
+
+    private func viewOrientationName(_ orientation: AVCaptureVideoOrientation) -> String {
+        switch orientation {
+        case .landscapeLeft: return "landscapeLeft"
+        case .landscapeRight: return "landscapeRight"
+        default: return "portraitUp"
+        }
+    }
+
+    /// Chỉ gửi khi UI thực sự phải đổi: cài đặt Ngang / Tự động, không khoá, khác lần gửi trước.
+    private func emitViewOrientationIfNeeded() {
+        guard settings.orientation != "portrait", lockedRecordingOverlayOrientation == nil else { return }
+        let name = viewOrientationName(resolveOverlayOrientation())
+        guard name != lastSentOrientation else { return }
+        lastSentOrientation = name
+        onViewOrientation?(["orientation": name])
     }
 
     /// Khoảng cách an toàn tối thiểu (mét) theo loại đường và vận tốc (km/h). `nil` = không cảnh báo.
@@ -493,8 +538,11 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard speed.isFinite, speed > 0 else { return nil }
 
 #if DEBUG_ADMOB
+        // Xe phải chạy tối thiểu 1 km/h thì mới phát cảnh báo
         let minSpeed = 1.0
 #else
+        // Debug: ngồi im vẫn báo nếu xe phía trước nằm trong làn đường
+        // return 20
         let minSpeed = 0.0
 #endif
         guard speed >= minSpeed else { return nil }
@@ -507,6 +555,7 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 (5, 3), (10, 6), (15, 8), (30, 10), (40, 15), (50, 20), (60, 25)
             ]
             if let tier = streetTiers.first(where: { speed < $0.below }) {
+                zLog("speed=\(speed) below=\(tier.below) meters=\(tier.meters)")
                 return tier.meters
             }
         }
@@ -531,8 +580,8 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         onSafetyAlert?([
             "distance": displayDistance,
             "unit": isMetric ? "m" : "ft",
-            "reason": alert.reason,
-            "laneConfidence": laneConfidence,
+            "reason": alert.reason, // 'distance' hoặc 'ttc'
+            "laneConfidence": laneConfidence, // điểm tin cậy làn đường, tính từ 0..100
             "soundAlert": true
         ])
     }
@@ -581,90 +630,265 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     // MARK: - Camera
+    
+    /// Gọi nhiều lần vẫn an toàn: Dart gọi lại mỗi khi app trở về foreground.
+    func openCam(completion: @escaping (Result<[String: Any], DashcamError>) -> Void) {
+        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self = self else {
+                    return completion(.failure(DashcamError(.notInitialized, "Camera đã bị huỷ")))
+                }
+                guard granted else {
+                    return completion(.failure(DashcamError(.permissionDenied, "Chưa cấp quyền camera")))
+                }
+                // Lần mở đầu: hỏi camera xong thì hỏi micro. Từ chối micro vẫn chạy tiếp.
+                guard MicrophonePermission.current == "notDetermined" else {
+                    return self.startSession(completion: completion)
+                }
+                AVCaptureDevice.requestAccess(for: .audio) { _ in
+                    DispatchQueue.main.async { self.startSession(completion: completion) }
+                }
+            }
+        }
+    }
 
-    func initializeCamera(completion: @escaping (Int64?) -> Void) {
+    private func startSession(completion: @escaping (Result<[String: Any], DashcamError>) -> Void) {
+        if textureId == -1, let error = configureSession() {
+            return completion(.failure(error))
+        }
+        let session = captureSession
+        sessionQueue.async {
+            if !session.isRunning { session.startRunning() }
+            DispatchQueue.main.async {
+                guard self.textureId != -1 else {
+                    return completion(.failure(DashcamError(.notInitialized, "Camera đã bị huỷ")))
+                }
+                var info = self.previewInfo()
+                let name = self.viewOrientationName(self.resolveOverlayOrientation())
+                self.lastSentOrientation = name
+                info["viewOrientation"] = name
+                info["microphonePermission"] = MicrophonePermission.current
+                completion(.success(info))
+            }
+        }
+    }
+
+    private func configureSession() -> DashcamError? {
         captureSession.beginConfiguration()
         captureSession.sessionPreset = presetForResolution(settings.resolution)
 
-        guard let backCamera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-              let input = try? AVCaptureDeviceInput(device: backCamera) else {
+        guard let backCamera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
             captureSession.commitConfiguration()
-            zLog("❌ [CameraNativeManager] Không tìm thấy Camera sau")
-            completion(nil)
-            return
+            return DashcamError(.cameraUnavailable, "Không tìm thấy camera sau")
         }
 
-        if captureSession.canAddInput(input) {
+        if captureSession.inputs.isEmpty {
+            guard let input = try? AVCaptureDeviceInput(device: backCamera),
+                  captureSession.canAddInput(input) else {
+                captureSession.commitConfiguration()
+                return DashcamError(.cameraUnavailable, "Không mở được camera sau")
+            }
             captureSession.addInput(input)
         }
-        captureDevice = backCamera
 
-        videoOutput.alwaysDiscardsLateVideoFrames = true
-        videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
-        videoOutput.setSampleBufferDelegate(self, queue: DispatchQueue(label: "camera.frame.queue", qos: .userInitiated))
-
-        if captureSession.canAddOutput(videoOutput) {
+        if captureSession.outputs.isEmpty {
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
+            guard captureSession.canAddOutput(videoOutput) else {
+                captureSession.commitConfiguration()
+                return DashcamError(.cameraUnavailable, "Không thêm được video output")
+            }
             captureSession.addOutput(videoOutput)
         }
+        videoOutput.setSampleBufferDelegate(self, queue: frameQueue)
+        captureSession.automaticallyConfiguresApplicationAudioSession = false
 
         if let connection = videoOutput.connection(with: .video), connection.isVideoOrientationSupported {
             connection.videoOrientation = .portrait
         }
 
         captureSession.commitConfiguration()
+        captureDevice = backCamera
         applyFrameRate()
         textureId = textureRegistry.register(self)
+        observeSession(backCamera)
+        return nil
+    }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.captureSession.startRunning()
+    /// Kích thước khung hình khi hiển thị dọc (cảm biến trả về ngang nên đảo w/h).
+    private func previewInfo() -> [String: Any] {
+        var width = 720
+        var height = 1280
+        if let device = captureDevice {
+            let size = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            width = Int(size.height)
+            height = Int(size.width)
+        }
+        return ["textureId": textureId, "previewWidth": width, "previewHeight": height]
+    }
+
+    private func observeSession(_ device: AVCaptureDevice) {
+        // Đổi độ phân giải làm đổi activeFormat -> báo Dart tỷ lệ preview mới
+        formatObservation = device.observe(\.activeFormat) { [weak self] _, _ in
             DispatchQueue.main.async {
-                completion(self.textureId)
+                guard let self = self, self.textureId != -1 else { return }
+                self.onPreviewChanged?(self.previewInfo())
+            }
+        }
+
+        let names: [Notification.Name] = [.AVCaptureSessionWasInterrupted, .AVCaptureSessionRuntimeError]
+        sessionObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: captureSession, queue: .main) { [weak self] note in
+                self?.handleSessionProblem(note)
             }
         }
     }
 
-    func startRecording(filePath: String) -> Bool {
+    /// App vào nền, có cuộc gọi, lỗi camera...: đóng file đang ghi và báo Dart.
+    private func handleSessionProblem(_ note: Notification) {
+        if note.name == .AVCaptureSessionRuntimeError {
+            let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            onError?(DashcamError(.cameraUnavailable, error?.localizedDescription ?? "Lỗi camera"))
+        }
+        guard isRecording else { return }
+
+        let task = UIApplication.shared.beginBackgroundTask(withName: "finishRecording")
+        stopRecording { [weak self] outcome in
+            var payload: [String: Any] = ["isRecording": false]
+            if case .success(let path) = outcome { payload["path"] = path }
+            self?.onRecordingStopped?(payload)
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    // MARK: - Ghi hình
+
+    /// Trả về có ghi âm hay không và hướng đã khoá. Công tắc tắt / không có quyền thì chỉ quay hình.
+    func startRecording(filePath: String, completion: @escaping (Result<[String: Any], DashcamError>) -> Void) {
+        guard textureId != -1 else {
+            return completion(.failure(DashcamError(.notInitialized, "Camera chưa mở")))
+        }
+        guard !isRecording && !isStartingRecording else {
+            return completion(.failure(DashcamError(.alreadyRecording, "Đang ghi hình")))
+        }
+        isStartingRecording = true
+
+        let wantsAudio = settings.recordAudio && MicrophonePermission.current == "granted"
+        sessionQueue.async { [weak self] in
+            let hasAudio = wantsAudio && (self?.attachMicrophone() ?? false)
+            DispatchQueue.main.async {
+                guard let self = self else {
+                    return completion(.failure(DashcamError(.notInitialized, "Camera đã bị huỷ")))
+                }
+                self.isStartingRecording = false
+                completion(self.beginWriting(filePath: filePath, includeAudio: hasAudio))
+            }
+        }
+    }
+
+    private func beginWriting(filePath: String, includeAudio: Bool) -> Result<[String: Any], DashcamError> {
+        guard textureId != -1 else {
+            detachMicrophone()
+            return .failure(DashcamError(.notInitialized, "Camera đã bị huỷ"))
+        }
         let fileURL = URL(fileURLWithPath: filePath)
         let dims = dimensionsForResolution(settings.resolution)
-
-        let resolvedOrientation = resolveOverlayOrientation()
-        lockedRecordingOverlayOrientation = resolvedOrientation
+        let orientation = resolveOverlayOrientation()
+        lockedRecordingOverlayOrientation = orientation
 
         let success = videoEncoder.startRecording(
             outputURL: fileURL,
-            orientation: resolvedOrientation,
+            orientation: orientation,
             width: dims.width,
             height: dims.height,
-            bitrate: Int(Double(dims.bitrate) * performanceMode.videoBitrateScale),   // Hệ số theo chế độ hiệu suất (VideoPolicy)
-            frameRate: performanceMode.videoFps
+            bitrate: Int(Double(dims.bitrate) * performanceMode.videoBitrateScale),
+            frameRate: performanceMode.videoFps,
+            includeAudio: includeAudio
         )
 
-        if success {
-            isRecording = true
-            publishTuneConditions()                                   // Đang đo nhân CoreML: bỏ dữ liệu, đo lại khi đang ghi hình (bộ đo nhanh)
-            if needsLaneDetection || ComputeAutoTuner.isForced { ComputeAutoTuner.startIfNeeded() }
-            zLog("🎬 [CameraNativeManager] Bắt đầu ghi hình thành công: \(filePath)")
-        } else {
+        guard success else {
             lockedRecordingOverlayOrientation = nil
+            emitViewOrientationIfNeeded()
+            detachMicrophone()
+            return .failure(DashcamError(.recordingFailed, "Bộ mã hoá không khởi động được"))
         }
 
-        return success
+        isRecording = true
+        recordingURL = fileURL
+        lastSentOrientation = viewOrientationName(orientation)   // Dart nhận qua kết quả trả về
+        publishTuneConditions()
+        if needsLaneDetection || ComputeAutoTuner.isForced { ComputeAutoTuner.startIfNeeded() }
+        zLog("🎬 [CameraNativeManager] Bắt đầu ghi hình: \(fileURL.path), âm thanh: \(includeAudio)")
+        return .success(["hasAudio": includeAudio, "viewOrientation": viewOrientationName(orientation)])
     }
 
-    func stopRecording(completion: @escaping (Bool) -> Void) {
+    // Chỉ gọi trên sessionQueue
+    private func attachMicrophone() -> Bool {
+        do {
+            let audio = AVAudioSession.sharedInstance()
+            try audio.setCategory(.playAndRecord, mode: .videoRecording,
+                                  options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+            try audio.setActive(true)
+        } catch {
+            zLog("⚠️ [CameraNativeManager] Không bật được audio session: \(error)")
+            return false
+        }
+        guard let mic = AVCaptureDevice.default(for: .audio),
+              let input = try? AVCaptureDeviceInput(device: mic) else { return false }
+
+        captureSession.beginConfiguration()
+        defer { captureSession.commitConfiguration() }
+        guard captureSession.canAddInput(input) else { return false }
+        captureSession.addInput(input)
+        guard captureSession.canAddOutput(audioOutput) else {
+            captureSession.removeInput(input)
+            return false
+        }
+        captureSession.addOutput(audioOutput)
+        audioOutput.setSampleBufferDelegate(self, queue: frameQueue)
+        audioInput = input
+        return true
+    }
+
+    /// Nhả micro khi không quay: tắt chấm cam và đỡ tốn pin.
+    private func detachMicrophone() {
+        sessionQueue.async { [weak self] in
+            guard let self = self, let input = self.audioInput else { return }
+            self.captureSession.beginConfiguration()
+            self.captureSession.removeInput(input)
+            self.captureSession.removeOutput(self.audioOutput)
+            self.captureSession.commitConfiguration()
+            self.audioInput = nil
+        }
+    }
+
+    func stopRecording(completion: @escaping (Result<String, DashcamError>) -> Void) {
+        guard isRecording, let fileURL = recordingURL else {
+            return completion(.failure(DashcamError(.notRecording, "Không có video đang ghi")))
+        }
         isRecording = false
+        recordingURL = nil
         lockedRecordingOverlayOrientation = nil
+        emitViewOrientationIfNeeded()          // Mở khoá: UI theo lại hướng hiện tại
         publishTuneConditions()
 
-        videoEncoder.stopRecording { success in
-            zLog(success ? "✅ [CameraNativeManager] Dừng ghi hình thành công" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
-            completion(success)
+        videoEncoder.stopRecording { [weak self] success in
+            DispatchQueue.main.async {
+                self?.detachMicrophone()
+                zLog(success ? "✅ [CameraNativeManager] Dừng ghi hình" : "❌ [CameraNativeManager] Dừng ghi hình thất bại")
+                completion(success ? .success(fileURL.path)
+                                   : .failure(DashcamError(.recordingFailed, "Không lưu được video")))
+            }
         }
     }
-
+    
     // MARK: - Mỗi frame
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if output === audioOutput {
+            videoEncoder.appendAudio(sampleBuffer)
+            return
+        }
         guard let rawPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timeStamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
@@ -769,11 +993,17 @@ class CameraNativeManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     func dispose() {
+        if isRecording { stopRecording { _ in } }
+        sessionObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        sessionObservers = []
+        formatObservation = nil
+        statusLogTimer?.cancel()
         timestampTimer?.invalidate()
         motionManager.stopDeviceMotionUpdates()
         locationManager.stopUpdatingLocation()
         videoOutput.setSampleBufferDelegate(nil, queue: nil)
-        captureSession.stopRunning()
+        let session = captureSession
+        sessionQueue.async { session.stopRunning() }
         if textureId != -1 {
             textureRegistry.unregisterTexture(textureId)
             textureId = -1
