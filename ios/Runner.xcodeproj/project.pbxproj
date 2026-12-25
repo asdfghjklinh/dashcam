@@ -16,28 +16,29 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		C317F8257EA8ECEE4C9DD928 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 660E92C94E650E21B43FD30B /* Pods_RunnerTests.framework */; };
-		EB02583630DBCDB900E5DC98 /* DashcamContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB02583430DBCDB900E5DC98 /* DashcamContract.swift */; };
-		EB02583730DBCDB900E5DC98 /* DashcamRecorderPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB02583530DBCDB900E5DC98 /* DashcamRecorderPlugin.swift */; };
-		EB50FCF330D43F8D0033340A /* DetectMng.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB50FCF230D43F8D0033340A /* DetectMng.swift */; };
-		EB61EDA830D626F40080981B /* LoadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB61EDA730D626F40080981B /* LoadPolicy.swift */; };
-		EB61EDAA30D693990080981B /* DebugTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB61EDA930D693990080981B /* DebugTiming.swift */; };
-		EB61EDAC30D6DEAA0080981B /* ComputePlanReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB61EDAB30D6DEAA0080981B /* ComputePlanReport.swift */; };
+		EB786D5C30DE7680005EE688 /* VehicleDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D5A30DE7680005EE688 /* VehicleDetector.swift */; };
+		EB786D5D30DE7680005EE688 /* VehicleTracking.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D5B30DE7680005EE688 /* VehicleTracking.swift */; };
+		EB786D5E30DE7680005EE688 /* efficientdet_lite0.tflite in Resources */ = {isa = PBXBuildFile; fileRef = EB786D5930DE7680005EE688 /* efficientdet_lite0.tflite */; };
+		EB786D6530DE76AC005EE688 /* LaneGridAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6130DE76AC005EE688 /* LaneGridAnalyzer.swift */; };
+		EB786D6630DE76AC005EE688 /* LaneModelDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6230DE76AC005EE688 /* LaneModelDetector.swift */; };
+		EB786D6730DE76AC005EE688 /* LaneEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6030DE76AC005EE688 /* LaneEstimator.swift */; };
+		EB786D6830DE76AC005EE688 /* LaneNetLandscape.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6330DE76AC005EE688 /* LaneNetLandscape.mlpackage */; };
+		EB786D6930DE76AC005EE688 /* LaneScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6430DE76AC005EE688 /* LaneScene.swift */; };
+		EB786D6E30DE76D8005EE688 /* OrientationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6C30DE76D8005EE688 /* OrientationController.swift */; };
+		EB786D6F30DE76D8005EE688 /* CameraSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6B30DE76D8005EE688 /* CameraSessionController.swift */; };
+		EB786D7030DE76D8005EE688 /* OverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D6D30DE76D8005EE688 /* OverlayRenderer.swift */; };
+		EB786D7730DE7726005EE688 /* VideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7630DE7726005EE688 /* VideoRecorder.swift */; };
+		EB786D7830DE7726005EE688 /* SensorsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7530DE7726005EE688 /* SensorsProvider.swift */; };
+		EB786D7930DE7726005EE688 /* CommonUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7330DE7726005EE688 /* CommonUtils.swift */; };
+		EB786D7A30DE7726005EE688 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7430DE7726005EE688 /* Diagnostics.swift */; };
+		EB786D7E30DE7747005EE688 /* DashcamBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7C30DE7747005EE688 /* DashcamBridge.swift */; };
+		EB786D7F30DE7747005EE688 /* CameraNativeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7B30DE7747005EE688 /* CameraNativeManager.swift */; };
+		EB786D8030DE7747005EE688 /* DashcamSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D7D30DE7747005EE688 /* DashcamSettings.swift */; };
+		EB786D8430DE7762005EE688 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D8130DE7762005EE688 /* AppDelegate.swift */; };
+		EB786D8530DE7762005EE688 /* ComputeAutoTuner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D8230DE7762005EE688 /* ComputeAutoTuner.swift */; };
+		EB786D8630DE7762005EE688 /* Scheduling.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB786D8330DE7762005EE688 /* Scheduling.swift */; };
 		EB79020D30C4065200084651 /* ZDebugLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB79020C30C4065200084651 /* ZDebugLogger.swift */; };
-		EB9B478130D78E2A00E87F6B /* ComputeAutoTuner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9B478030D78E2A00E87F6B /* ComputeAutoTuner.swift */; };
 		EBBDCAA5304AC2B900CD7955 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */; };
-		EBBDCAA7304AC35B00CD7955 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */; };
-		EBC95E9830489B5900437BC1 /* MetalVideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */; };
-		EBC95E9A30489B5900437BC1 /* CameraNativeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */; };
-		EBD71B3C30D28E780082AFBE /* FrameGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3630D28E780082AFBE /* FrameGeometry.swift */; };
-		EBD71B3D30D28E780082AFBE /* SceneCalibrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3A30D28E780082AFBE /* SceneCalibrator.swift */; };
-		EBD71B3E30D28E780082AFBE /* VehicleThreatAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3B30D28E780082AFBE /* VehicleThreatAnalyzer.swift */; };
-		EBD71B3F30D28E780082AFBE /* LaneEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3730D28E780082AFBE /* LaneEstimator.swift */; };
-		EBD71B4030D28E780082AFBE /* LaneModelDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3830D28E780082AFBE /* LaneModelDetector.swift */; };
-		EBD71B4130D28E780082AFBE /* SamplingLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B3930D28E780082AFBE /* SamplingLevel.swift */; };
-		EBD71B4330D28FB70082AFBE /* LaneNetLandscape.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = EBD71B4230D28FB70082AFBE /* LaneNetLandscape.mlpackage */; };
-		EBE0EA4C304DCC9200A33E93 /* efficientdet_lite0.tflite in Resources */ = {isa = PBXBuildFile; fileRef = EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */; };
-		EBE0EA4E304DCE9000A33E93 /* TFLiteDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */; };
-		EBE0EA50304EAD0E00A33E93 /* TelemetryOverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -86,28 +87,29 @@
 		C07EA8EFBBD1BB697A433796 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		C40CE02FB277F2489924B461 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		DA81668076DACC6556780339 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		EB02583430DBCDB900E5DC98 /* DashcamContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashcamContract.swift; sourceTree = "<group>"; };
-		EB02583530DBCDB900E5DC98 /* DashcamRecorderPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashcamRecorderPlugin.swift; sourceTree = "<group>"; };
-		EB50FCF230D43F8D0033340A /* DetectMng.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetectMng.swift; sourceTree = "<group>"; };
-		EB61EDA730D626F40080981B /* LoadPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadPolicy.swift; sourceTree = "<group>"; };
-		EB61EDA930D693990080981B /* DebugTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugTiming.swift; sourceTree = "<group>"; };
-		EB61EDAB30D6DEAA0080981B /* ComputePlanReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputePlanReport.swift; sourceTree = "<group>"; };
+		EB786D5930DE7680005EE688 /* efficientdet_lite0.tflite */ = {isa = PBXFileReference; lastKnownFileType = file; path = efficientdet_lite0.tflite; sourceTree = "<group>"; };
+		EB786D5A30DE7680005EE688 /* VehicleDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleDetector.swift; sourceTree = "<group>"; };
+		EB786D5B30DE7680005EE688 /* VehicleTracking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleTracking.swift; sourceTree = "<group>"; };
+		EB786D6030DE76AC005EE688 /* LaneEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneEstimator.swift; sourceTree = "<group>"; };
+		EB786D6130DE76AC005EE688 /* LaneGridAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneGridAnalyzer.swift; sourceTree = "<group>"; };
+		EB786D6230DE76AC005EE688 /* LaneModelDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneModelDetector.swift; sourceTree = "<group>"; };
+		EB786D6330DE76AC005EE688 /* LaneNetLandscape.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LaneNetLandscape.mlpackage; sourceTree = "<group>"; };
+		EB786D6430DE76AC005EE688 /* LaneScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneScene.swift; sourceTree = "<group>"; };
+		EB786D6B30DE76D8005EE688 /* CameraSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSessionController.swift; sourceTree = "<group>"; };
+		EB786D6C30DE76D8005EE688 /* OrientationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrientationController.swift; sourceTree = "<group>"; };
+		EB786D6D30DE76D8005EE688 /* OverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayRenderer.swift; sourceTree = "<group>"; };
+		EB786D7330DE7726005EE688 /* CommonUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommonUtils.swift; sourceTree = "<group>"; };
+		EB786D7430DE7726005EE688 /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
+		EB786D7530DE7726005EE688 /* SensorsProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorsProvider.swift; sourceTree = "<group>"; };
+		EB786D7630DE7726005EE688 /* VideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoRecorder.swift; sourceTree = "<group>"; };
+		EB786D7B30DE7747005EE688 /* CameraNativeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNativeManager.swift; sourceTree = "<group>"; };
+		EB786D7C30DE7747005EE688 /* DashcamBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashcamBridge.swift; sourceTree = "<group>"; };
+		EB786D7D30DE7747005EE688 /* DashcamSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashcamSettings.swift; sourceTree = "<group>"; };
+		EB786D8130DE7762005EE688 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		EB786D8230DE7762005EE688 /* ComputeAutoTuner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputeAutoTuner.swift; sourceTree = "<group>"; };
+		EB786D8330DE7762005EE688 /* Scheduling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scheduling.swift; sourceTree = "<group>"; };
 		EB79020C30C4065200084651 /* ZDebugLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZDebugLogger.swift; sourceTree = "<group>"; };
-		EB9B478030D78E2A00E87F6B /* ComputeAutoTuner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputeAutoTuner.swift; sourceTree = "<group>"; };
 		EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
-		EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNativeManager.swift; sourceTree = "<group>"; };
-		EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoEncoder.swift; sourceTree = "<group>"; };
-		EBD71B3630D28E780082AFBE /* FrameGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameGeometry.swift; sourceTree = "<group>"; };
-		EBD71B3730D28E780082AFBE /* LaneEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneEstimator.swift; sourceTree = "<group>"; };
-		EBD71B3830D28E780082AFBE /* LaneModelDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneModelDetector.swift; sourceTree = "<group>"; };
-		EBD71B3930D28E780082AFBE /* SamplingLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamplingLevel.swift; sourceTree = "<group>"; };
-		EBD71B3A30D28E780082AFBE /* SceneCalibrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneCalibrator.swift; sourceTree = "<group>"; };
-		EBD71B3B30D28E780082AFBE /* VehicleThreatAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleThreatAnalyzer.swift; sourceTree = "<group>"; };
-		EBD71B4230D28FB70082AFBE /* LaneNetLandscape.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LaneNetLandscape.mlpackage; sourceTree = "<group>"; };
-		EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */ = {isa = PBXFileReference; lastKnownFileType = file; path = efficientdet_lite0.tflite; sourceTree = "<group>"; };
-		EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TFLiteDetector.swift; sourceTree = "<group>"; };
-		EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryOverlayRenderer.swift; sourceTree = "<group>"; };
 		F45B276D1B304FFDC07BC5A1 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -194,20 +196,18 @@
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
 				EB79020C30C4065200084651 /* ZDebugLogger.swift */,
 				EBBDCAA4304AC2B900CD7955 /* SceneDelegate.swift */,
+				EB786D8130DE7762005EE688 /* AppDelegate.swift */,
 				97C147021CF9000F007C117D /* Info.plist */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
-				EBE0EA4B304DCC9200A33E93 /* efficientdet_lite0.tflite */,
-				EBBDCAA6304AC35B00CD7955 /* AppDelegate.swift */,
-				EB02583430DBCDB900E5DC98 /* DashcamContract.swift */,
-				EB02583530DBCDB900E5DC98 /* DashcamRecorderPlugin.swift */,
-				EBC95E9530489B5900437BC1 /* CameraNativeManager.swift */,
-				EBC95E9730489B5900437BC1 /* MetalVideoEncoder.swift */,
-				EBE0EA4F304EAD0400A33E93 /* TelemetryOverlayRenderer.swift */,
-				EBE0EA4D304DCE9000A33E93 /* TFLiteDetector.swift */,
-				EB50FCF230D43F8D0033340A /* DetectMng.swift */,
-				EB4E613C30D14D0C00F02B17 /* Lane */,
+				EB786D7230DE7700005EE688 /* Dashcam */,
+				EB786D7130DE76DD005EE688 /* Common */,
+				EB786D6A30DE76B7005EE688 /* CameraMng */,
+				EB786D5830DE7653005EE688 /* aiDetectCar */,
+				EB786D5F30DE7687005EE688 /* aiDetectLane */,
+				EB786D8330DE7762005EE688 /* Scheduling.swift */,
+				EB786D8230DE7762005EE688 /* ComputeAutoTuner.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -221,22 +221,57 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		EB4E613C30D14D0C00F02B17 /* Lane */ = {
+		EB786D5830DE7653005EE688 /* aiDetectCar */ = {
 			isa = PBXGroup;
 			children = (
-				EB61EDA930D693990080981B /* DebugTiming.swift */,
-				EB61EDAB30D6DEAA0080981B /* ComputePlanReport.swift */,
-				EB9B478030D78E2A00E87F6B /* ComputeAutoTuner.swift */,
-				EBD71B4230D28FB70082AFBE /* LaneNetLandscape.mlpackage */,
-				EBD71B3630D28E780082AFBE /* FrameGeometry.swift */,
-				EB61EDA730D626F40080981B /* LoadPolicy.swift */,
-				EBD71B3730D28E780082AFBE /* LaneEstimator.swift */,
-				EBD71B3830D28E780082AFBE /* LaneModelDetector.swift */,
-				EBD71B3930D28E780082AFBE /* SamplingLevel.swift */,
-				EBD71B3A30D28E780082AFBE /* SceneCalibrator.swift */,
-				EBD71B3B30D28E780082AFBE /* VehicleThreatAnalyzer.swift */,
+				EB786D5930DE7680005EE688 /* efficientdet_lite0.tflite */,
+				EB786D5A30DE7680005EE688 /* VehicleDetector.swift */,
+				EB786D5B30DE7680005EE688 /* VehicleTracking.swift */,
 			);
-			path = Lane;
+			path = aiDetectCar;
+			sourceTree = "<group>";
+		};
+		EB786D5F30DE7687005EE688 /* aiDetectLane */ = {
+			isa = PBXGroup;
+			children = (
+				EB786D6030DE76AC005EE688 /* LaneEstimator.swift */,
+				EB786D6130DE76AC005EE688 /* LaneGridAnalyzer.swift */,
+				EB786D6230DE76AC005EE688 /* LaneModelDetector.swift */,
+				EB786D6330DE76AC005EE688 /* LaneNetLandscape.mlpackage */,
+				EB786D6430DE76AC005EE688 /* LaneScene.swift */,
+			);
+			path = aiDetectLane;
+			sourceTree = "<group>";
+		};
+		EB786D6A30DE76B7005EE688 /* CameraMng */ = {
+			isa = PBXGroup;
+			children = (
+				EB786D6B30DE76D8005EE688 /* CameraSessionController.swift */,
+				EB786D6C30DE76D8005EE688 /* OrientationController.swift */,
+				EB786D6D30DE76D8005EE688 /* OverlayRenderer.swift */,
+			);
+			path = CameraMng;
+			sourceTree = "<group>";
+		};
+		EB786D7130DE76DD005EE688 /* Common */ = {
+			isa = PBXGroup;
+			children = (
+				EB786D7330DE7726005EE688 /* CommonUtils.swift */,
+				EB786D7430DE7726005EE688 /* Diagnostics.swift */,
+				EB786D7530DE7726005EE688 /* SensorsProvider.swift */,
+				EB786D7630DE7726005EE688 /* VideoRecorder.swift */,
+			);
+			path = Common;
+			sourceTree = "<group>";
+		};
+		EB786D7230DE7700005EE688 /* Dashcam */ = {
+			isa = PBXGroup;
+			children = (
+				EB786D7B30DE7747005EE688 /* CameraNativeManager.swift */,
+				EB786D7C30DE7747005EE688 /* DashcamBridge.swift */,
+				EB786D7D30DE7747005EE688 /* DashcamSettings.swift */,
+			);
+			path = Dashcam;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -316,7 +351,7 @@
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
-				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */,
+				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -344,7 +379,7 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
-				EBE0EA4C304DCC9200A33E93 /* efficientdet_lite0.tflite in Resources */,
+				EB786D5E30DE7680005EE688 /* efficientdet_lite0.tflite in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -359,9 +394,13 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
+			inputPaths = (
+			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -458,28 +497,29 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				EBBDCAA7304AC35B00CD7955 /* AppDelegate.swift in Sources */,
 				EBBDCAA5304AC2B900CD7955 /* SceneDelegate.swift in Sources */,
-				EBC95E9830489B5900437BC1 /* MetalVideoEncoder.swift in Sources */,
-				EBD71B4330D28FB70082AFBE /* LaneNetLandscape.mlpackage in Sources */,
-				EBE0EA4E304DCE9000A33E93 /* TFLiteDetector.swift in Sources */,
-				EB61EDAA30D693990080981B /* DebugTiming.swift in Sources */,
-				EB50FCF330D43F8D0033340A /* DetectMng.swift in Sources */,
-				EBD71B3C30D28E780082AFBE /* FrameGeometry.swift in Sources */,
-				EBD71B3D30D28E780082AFBE /* SceneCalibrator.swift in Sources */,
-				EB9B478130D78E2A00E87F6B /* ComputeAutoTuner.swift in Sources */,
-				EB61EDAC30D6DEAA0080981B /* ComputePlanReport.swift in Sources */,
-				EBD71B3E30D28E780082AFBE /* VehicleThreatAnalyzer.swift in Sources */,
-				EBD71B3F30D28E780082AFBE /* LaneEstimator.swift in Sources */,
-				EBD71B4030D28E780082AFBE /* LaneModelDetector.swift in Sources */,
-				EBD71B4130D28E780082AFBE /* SamplingLevel.swift in Sources */,
-				EBE0EA50304EAD0E00A33E93 /* TelemetryOverlayRenderer.swift in Sources */,
-				EBC95E9A30489B5900437BC1 /* CameraNativeManager.swift in Sources */,
-				EB61EDA830D626F40080981B /* LoadPolicy.swift in Sources */,
+				EB786D5C30DE7680005EE688 /* VehicleDetector.swift in Sources */,
+				EB786D5D30DE7680005EE688 /* VehicleTracking.swift in Sources */,
+				EB786D7E30DE7747005EE688 /* DashcamBridge.swift in Sources */,
+				EB786D7F30DE7747005EE688 /* CameraNativeManager.swift in Sources */,
+				EB786D8030DE7747005EE688 /* DashcamSettings.swift in Sources */,
 				EB79020D30C4065200084651 /* ZDebugLogger.swift in Sources */,
-				EB02583630DBCDB900E5DC98 /* DashcamContract.swift in Sources */,
-				EB02583730DBCDB900E5DC98 /* DashcamRecorderPlugin.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
+				EB786D7730DE7726005EE688 /* VideoRecorder.swift in Sources */,
+				EB786D7830DE7726005EE688 /* SensorsProvider.swift in Sources */,
+				EB786D8430DE7762005EE688 /* AppDelegate.swift in Sources */,
+				EB786D8530DE7762005EE688 /* ComputeAutoTuner.swift in Sources */,
+				EB786D8630DE7762005EE688 /* Scheduling.swift in Sources */,
+				EB786D7930DE7726005EE688 /* CommonUtils.swift in Sources */,
+				EB786D7A30DE7726005EE688 /* Diagnostics.swift in Sources */,
+				EB786D6530DE76AC005EE688 /* LaneGridAnalyzer.swift in Sources */,
+				EB786D6E30DE76D8005EE688 /* OrientationController.swift in Sources */,
+				EB786D6F30DE76D8005EE688 /* CameraSessionController.swift in Sources */,
+				EB786D7030DE76D8005EE688 /* OverlayRenderer.swift in Sources */,
+				EB786D6630DE76AC005EE688 /* LaneModelDetector.swift in Sources */,
+				EB786D6730DE76AC005EE688 /* LaneEstimator.swift in Sources */,
+				EB786D6830DE76AC005EE688 /* LaneNetLandscape.mlpackage in Sources */,
+				EB786D6930DE76AC005EE688 /* LaneScene.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -838,7 +878,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */ = {
+		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage;
 		};

@@ -20,18 +20,28 @@ Mọi con số dưới đây là giá trị đang dùng, có thể chỉnh nhưn
         kết hợp với thị giác máy tính (CV) và quỹ đạo từ cảm biến.
 - Tầng Dart KHÔNG cần đổi các cài đặt kỹ thuật; native tự điều tiết tải theo performanceMode.
 
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+2. GIAO TIẾP DART <-> NATIVE (MethodChannel "dashcam/camera")
 -------------------------------------------------------------------------------
-2. GIAO TIẾP DART <-> NATIVE (MethodChannel "com.app.dashcam/recorder")
--------------------------------------------------------------------------------
-Dart gọi native:
-  initializeCamera(args settings)   -> trả textureId (Int64) để Flutter hiển thị preview
-  updateSettings(args settings)     -> true
-  startRecording(args: path + settings) -> bool (true nếu bắt đầu ghi được)
-  stopRecording                     -> bool (true nếu xuất file MP4 thành công)
-  dispose                           -> true
-Native gọi Dart (sự kiện):
+Dart gọi native (method):
+  initializeCam(settings)           -> {textureId, previewWidth, previewHeight, viewOrientation, microphonePermission}; gọi lại an toàn mỗi lần app về foreground
+  applySettings(settings)           -> null
+  startRecording({path})            -> {hasAudio, viewOrientation}   (lỗi: ALREADY_RECORDING, NOT_INITIALIZED)
+  stopRecording                     -> {path}                        (lỗi: NOT_RECORDING, RECORDING_FAILED)
+  dispose                           -> null
+  getMicrophonePermission / requestMicrophonePermission -> "granted"|"notDetermined"|"denied"
+  openAppSettings                   -> null
+  startComputeTune / cancelComputeTune -> null   (nút "Tự động thiết lập nhân CPU/GPU"; xem mục ComputeAutoTuner)
+Native gọi Dart (event):
   onSafetyAlert(payload)            (mục 8)
   onLaneStatus(payload)             (mục 9)
+  onPreviewChanged({textureId, previewWidth, previewHeight})   đổi độ phân giải
+  onRecordingStateChanged({isRecording:false, path?})          native tự dừng ghi (cuộc gọi, vào nền, lỗi)
+  onError({code, message})
+  onComputeTuneProgress({state: running|done|aborted|failed, percent 0..100, choice?, results?[{choice,medianMs,cpuMs}], reason?})
+  onViewOrientationChanged({orientation: "portraitUp"|"landscapeLeft"|"landscapeRight"})  chỉ khi cài đặt không phải "portrait" và không đang quay
+Mã lỗi: PERMISSION_DENIED, CAMERA_UNAVAILABLE, NOT_INITIALIZED, BAD_ARGUMENTS, ALREADY_RECORDING, NOT_RECORDING, RECORDING_FAILED.
+Khoá bổ sung: recordAudio (Bool), language ("vi" hoặc khác = en).
 
 Các khoá cài đặt (thiếu khoá = giữ giá trị trước đó; sai giá trị = dùng mặc định):
   resolution: "360p"|"480p"|"540p"|"720p"(mặc định)|"1080p"|"1440p"|"4k"
@@ -48,7 +58,6 @@ Các khoá cài đặt (thiếu khoá = giữ giá trị trước đó; sai giá
   performanceMode: "powerSaving"|"normal"(mặc định)|"performance"
   laneRunPattern: String "cv:model" (tuỳ chọn, ghi đè mẫu xen kẽ của mức, vd "8:4")
   detectScheduleMode: "staggered"(mặc định)|"synchronized"|"natural" (tuỳ chọn)
-  measureCompute: Bool? (iOS, tuỳ chọn; mục 11)
 Dart KHÔNG còn gửi: aiDetectCarPercent, aiDetectLanePercent, nativeAutoThrottle (đã bỏ).
 
 Ràng buộc đã xử lý ở tầng Dart (native vẫn phải chịu được dữ liệu "không nhất quán"):
@@ -275,22 +284,22 @@ dashboardLeftY, dashboardRightY, nearLeftX, nearRightX.
   cpuOnly. Kinh nghiệm đo: Neural Engine thế hệ cũ có thể CHẬM hơn GPU vì các lớp conv giãn nở 8/16
   và khối attention không chạy được trên ANE (rơi xuống CPU, nhiều lần chuyển nhân).
 - Lưu kết quả (nhân tốt nhất) vào bộ nhớ bền (UserDefaults) kèm chuỗi phiên bản iOS (gồm build).
-  Lần mở app sau dùng ngay nhân đã lưu. CHỈ đo lại khi: chưa có kết quả; hoặc iOS đã được nâng cấp
-  (chuỗi phiên bản khác); hoặc Dart gửi measureCompute = true (một lần khi đổi từ khác true sang true).
-  measureCompute = false: không tự đo; không gửi: tự đo khi cần.
-- Khi nào bắt đầu đo: khi dùng model làn (hoặc Dart ép), sau 3 s, chạy nền. Mỗi nhân: nạp model, đưa ảnh
-  giả 640x360, bỏ N mẫu đầu, lấy M mẫu thời gian predict; ghi thêm CPU/lần, RAM, nhiệt, pin, số lớp chạy
-  ở từng nhân, và tải thật của pipeline (frame/s, xe/s, thời gian detector xe).
-    Không ghi hình: bỏ 6 + 30 mẫu, 2 vòng, nghỉ 3 s. Đang ghi hình: bỏ 5 + 20 mẫu, 2 vòng, nghỉ 2 s.
-- Chọn: nhỏ nhất theo "chu kỳ" = trung vị predict làn + thời gian detector xe thật (nếu có đủ mẫu >= 5).
-  Các nhân trong 10% so với nhanh nhất thì chọn nhân ít tốn CPU hơn (chênh > 5%), rồi nhân tiết kiệm
-  điện hơn theo thứ tự ANE < all < GPU < CPU.
-- Điều kiện đo phải ĐỒNG NHẤT: trong lúc đo nếu bắt đầu/dừng ghi hình, hoặc đổi aiDetectCar,
-  aiDetectLane, performanceMode, laneRunPattern, detectScheduleMode, resolution thì bỏ dữ liệu và đo
-  lại từ đầu (tối đa 8 lần tự đo lại mỗi lần chạy app). Bấm ghi hình khi đo chưa xong: huỷ, đo lại
-  trong lúc đang ghi với bộ đo nhanh.
-- HUỶ (không lưu, thử lại sau): máy nóng (serious/critical) hoặc Low Power Mode.
-- Trong lúc đo, model làn trong pipeline tạm dừng (làn chạy bằng CV).
+  Lần mở app sau dùng ngay nhân đã lưu (mặc định cpuAndGPU nếu chưa có).
+- KHÔNG tự đo khi khởi động / đang quay. Tự đo chỉ khi cờ ComputeTuneConfig.autoRunEnabled = true
+  (mặc định false; sau này gán từ Firebase Remote Config) VÀ chưa có kết quả / iOS đã nâng cấp VÀ đang dùng
+  model làn VÀ không đang ghi hình.
+- Đo THỦ CÔNG: Dart gọi startComputeTune (nút "Tự động thiết lập nhân CPU/GPU...") -> đo ngay, bất kể đã có kết quả;
+  cancelComputeTune để huỷ. Đang đo mà gọi lại: bỏ qua.
+- Cách đo ĐỘC LẬP với camera: mỗi nhân nạp model, đưa ảnh giả 640x360, bỏ 2 lần predict đầu, lấy 7 mẫu
+  (dừng sớm nếu > 12 s, tối thiểu 3 mẫu), nghỉ 1 s giữa hai nhân; 1 vòng. Đo thêm CPU/lần. Trong lúc đo, model làn
+  trong pipeline tạm dừng (làn chạy bằng CV) để số đo sạch.
+- Tiến trình: event onComputeTuneProgress {state, percent}; mỗi lần predict là một bước, percent = bước đã xong / tổng * 100 (tối đa 99 khi đang chạy).
+    state "running": percent + choice (nhân đang đo)
+    state "done": percent 100, choice (nhân đã chọn), results [{choice, medianMs, cpuMs}]
+    state "aborted": reason ("đã huỷ" | "máy nóng: ..." | "Low Power Mode");  state "failed": reason. Không lưu kết quả khi aborted / failed.
+- Chọn: trung vị predict nhỏ nhất. Các nhân trong 10% so với nhanh nhất thì chọn nhân ít tốn CPU hơn (chênh > 5%),
+  rồi nhân tiết kiệm điện hơn theo thứ tự ANE < all < GPU < CPU. Đổi xong, model làn nạp lại theo nhân mới.
+- HUỶ (không lưu): máy nóng (serious/critical), Low Power Mode, người dùng huỷ.
 - Android: tương tự nên có cơ chế chọn delegate (GPU/NNAPI/CPU) theo thiết bị; không bắt buộc giống hệt.
 
 -------------------------------------------------------------------------------

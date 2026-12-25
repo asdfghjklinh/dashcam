@@ -1,9 +1,13 @@
-// File: ios/Runner/TelemetryOverlayRenderer.swift
-import CoreImage
-import CoreGraphics
-import UIKit
+// File: Runner/CameraMng/OverlayRenderer.swift
 import AVFoundation
+import CoreGraphics
+import CoreImage
+import Foundation
+import UIKit
 
+// MARK: - TelemetryData
+
+/// Số liệu hiển thị trên video (góc chữ + khung xe). Renderer chỉ biết struct này.
 struct TelemetryData {
     var appName: String = "Dashcam"
     var timestampString: String = ""
@@ -27,8 +31,10 @@ struct TelemetryData {
     }
 }
 
+// MARK: - TelemetryOverlayRenderer
+
 class TelemetryOverlayRenderer {
-    private let context = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+    private let context = CIContext.dashcamGPU()
     private let fontName = "HelveticaNeue-Bold"
     private var pixelBufferPool: CVPixelBufferPool?
     private var cachedPoolWidth: Int = 0
@@ -437,7 +443,7 @@ class TelemetryOverlayRenderer {
         bufferWidth: CGFloat,
         bufferHeight: CGFloat
     ) -> [CIImage] {
-        let isLandscape = (orientation == .landscapeLeft || orientation == .landscapeRight)
+        let isLandscape = FrameGeometry.isLandscape(orientation)
         let viewWidth = isLandscape ? bufferHeight : bufferWidth
         let viewHeight = isLandscape ? bufferWidth : bufferHeight
 

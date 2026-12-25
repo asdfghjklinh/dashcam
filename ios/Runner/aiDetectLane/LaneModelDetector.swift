@@ -1,43 +1,11 @@
-// File: ios/Runner/Lane/LaneModelDetector.swift
-import Foundation
-import CoreML
-import CoreImage
-import CoreGraphics
+// File: Runner/aiDetectLane/LaneModelDetector.swift
 import AVFoundation
+import CoreGraphics
+import CoreImage
+import CoreML
+import Foundation
 
-/// Đoạn đường nhìn thấy theo mặt nạ "mặt đường" (drivable area) của model, toạ độ pixel ảnh đứng.
-struct RoadExtent {
-    /// Hàng thấp nhất (gần xe nhất) còn là mặt đường = mép trên táp lô / capo
-    let nearY: CGFloat
-    /// Hàng cao nhất còn liên tục là mặt đường = giới hạn xa nhìn thấy được
-    let farY: CGFloat
-    /// Mặt đường chạm tới đáy vùng đưa vào model: không thấy táp lô (trong vùng này)
-    let reachesBandBottom: Bool
-    /// Mỗi dải cột (trên toàn bề rộng nội dung) mà mặt đường KẾT THÚC bên trong vùng: điểm (x, y) pixel ảnh đứng = mép táp lô / capo
-    let nearPoints: [CGPoint]
-    /// Tỉ lệ dải cột có mặt đường mà mặt đường chạm tới đáy vùng (>= ~0.6: coi như không thấy táp lô)
-    let bottomFraction: CGFloat
-}
-
-/// Mặt nạ xác suất vạch kẻ đường (0...255) do model trả về, kèm hình học để chiếu lại lên lưới CV.
-struct LaneModelOutput {
-    let mask: [UInt8]               // height * width, hàng 0 = trên cùng
-    let width: Int
-    let height: Int
-    /// Hệ quy chiếu của mặt nạ trong ảnh đứng (pixel, gốc trên-trái): hình chữ nhật ẢO phủ toàn bộ đầu vào model
-    /// (gồm cả phần bù letterbox, có thể nằm ngoài khung hình). Đổi: pixel_model = (pixel_ảnh - band.min) * (width / band.width)
-    let band: CGRect
-    /// Vùng ảnh đứng thật sự được đưa vào model (không gồm phần bù đen)
-    let content: CGRect
-    let orientation: AVCaptureVideoOrientation
-    let timestamp: CFTimeInterval
-    /// Tỉ lệ pixel > 50%: quá cao nghĩa là model đang "loá" (đầu ra rác) -> bỏ qua
-    let positiveRatio: Float
-    /// nil nếu model không có đầu ra "road_mask"
-    let road: RoadExtent?
-
-    var looksSane: Bool { positiveRatio > 0.0005 && positiveRatio < 0.20 }
-}
+// MARK: - LaneModelDetector
 
 /// Bọc model CoreML phân vùng (xem tools/convert_lane_model.py): MỘT model hướng ngang LaneNetLandscape.mlpackage
 /// (vào 640x360, tỉ lệ 16:9). Hình chữ nhật đưa vào model do bộ ước lượng chọn (cắt bỏ trời / táp lô theo LaneTuning.crop,
@@ -59,20 +27,13 @@ final class LaneModelDetector {
     private var laneStorage: [UInt8] = []
     private var roadStorage: [UInt8] = []
 
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+    private let ciContext = CIContext.dashcamGPU()
     private let rgb = CGColorSpaceCreateDeviceRGB()
 
     private(set) var isAvailable = false
 
     init(modelName: String) {
         self.modelName = modelName
-    }
-
-    /// Nạp trước (compile cho Neural Engine lần đầu có thể mất vài trăm ms đến vài giây) - gọi ở queue nền.
-    func warmUp() {
-        loadIfNeeded()
-        guard isAvailable, let buf = inputBuffer else { return }
-        _ = try? predict(buffer: buf)
     }
 
     /// Nạp model nếu chưa; trả về true nếu dùng được.
@@ -88,13 +49,7 @@ final class LaneModelDetector {
         loadAttempted = false
     }
 
-    // MARK: Hình học vùng đưa vào model
-
-    /// Tỉ lệ rộng/cao của đầu vào model (16:9 nếu chưa nạp được)
-    var aspect: CGFloat {
-        loadIfNeeded()
-        return CGFloat(inW) / CGFloat(max(1, inH))
-    }
+    // MARK: Thông tin model
 
     /// Model có đầu ra mặt đường (để học mép táp lô)
     var hasRoadMask: Bool {
@@ -195,17 +150,11 @@ final class LaneModelDetector {
             inW = imageC.pixelsWide
             inH = imageC.pixelsHigh
 
-            var buf: CVPixelBuffer?
-            CVPixelBufferCreate(kCFAllocatorDefault, inW, inH, kCVPixelFormatType_32BGRA,
-                                [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &buf)
-            guard let created = buf else { return }
+            guard let created = PixelBuffers.makeBGRA(width: inW, height: inH) else { return }
 
             model = m
             inputBuffer = created
             isAvailable = true
-            if LaneTuning.printComputePlan {
-                ComputePlanReport.run(modelURL: url, units: cfg.computeUnits)
-            }
             zLog("✅ [LaneModel] \(modelName): vào \(inW)x\(inH), lane '\(laneOutputName)', road '\(roadOutputName ?? "không có")'")
         } catch {
             zLog("⚠️ [LaneModel] Nạp \(modelName) lỗi: \(error)")
@@ -406,4 +355,40 @@ final class LaneModelDetector {
         if exp == 31 { return Float(bitPattern: sign | 0x7F80_0000 | (man << 13)) }
         return Float(bitPattern: sign | ((exp + 112) << 23) | (man << 13))
     }
+}
+
+// MARK: - LaneModelOutput
+
+/// Đoạn đường nhìn thấy theo mặt nạ "mặt đường" (drivable area) của model, toạ độ pixel ảnh đứng.
+struct RoadExtent {
+    /// Hàng thấp nhất (gần xe nhất) còn là mặt đường = mép trên táp lô / capo
+    let nearY: CGFloat
+    /// Hàng cao nhất còn liên tục là mặt đường = giới hạn xa nhìn thấy được
+    let farY: CGFloat
+    /// Mặt đường chạm tới đáy vùng đưa vào model: không thấy táp lô (trong vùng này)
+    let reachesBandBottom: Bool
+    /// Mỗi dải cột (trên toàn bề rộng nội dung) mà mặt đường KẾT THÚC bên trong vùng: điểm (x, y) pixel ảnh đứng = mép táp lô / capo
+    let nearPoints: [CGPoint]
+    /// Tỉ lệ dải cột có mặt đường mà mặt đường chạm tới đáy vùng (>= ~0.6: coi như không thấy táp lô)
+    let bottomFraction: CGFloat
+}
+
+/// Mặt nạ xác suất vạch kẻ đường (0...255) do model trả về, kèm hình học để chiếu lại lên lưới CV.
+struct LaneModelOutput {
+    let mask: [UInt8]               // height * width, hàng 0 = trên cùng
+    let width: Int
+    let height: Int
+    /// Hệ quy chiếu của mặt nạ trong ảnh đứng (pixel, gốc trên-trái): hình chữ nhật ẢO phủ toàn bộ đầu vào model
+    /// (gồm cả phần bù letterbox, có thể nằm ngoài khung hình). Đổi: pixel_model = (pixel_ảnh - band.min) * (width / band.width)
+    let band: CGRect
+    /// Vùng ảnh đứng thật sự được đưa vào model (không gồm phần bù đen)
+    let content: CGRect
+    let orientation: AVCaptureVideoOrientation
+    let timestamp: CFTimeInterval
+    /// Tỉ lệ pixel > 50%: quá cao nghĩa là model đang "loá" (đầu ra rác) -> bỏ qua
+    let positiveRatio: Float
+    /// nil nếu model không có đầu ra "road_mask"
+    let road: RoadExtent?
+
+    var looksSane: Bool { positiveRatio > 0.0005 && positiveRatio < 0.20 }
 }

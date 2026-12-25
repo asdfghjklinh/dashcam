@@ -1,9 +1,10 @@
-// File: Runner/MetalVideoEncoder.swift
-import Foundation
+// File: Runner/Common/VideoRecorder.swift
 import AVFoundation
 import CoreGraphics
+import Foundation
 
-class MetalVideoEncoder {
+/// Ghi video MP4 (H.264 + AAC tuỳ chọn) bằng AVAssetWriter. Luôn nhận frame buffer dọc; hướng xem lại do `transform` của track quyết định.
+final class VideoRecorder {
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
     private var audioInput: AVAssetWriterInput?
@@ -40,23 +41,22 @@ class MetalVideoEncoder {
                 ]
             ]
 
-            videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-            videoInput?.expectsMediaDataInRealTime = true
-            videoInput?.transform = transformForOrientation(orientation)
-
-            let attributes: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-                kCVPixelBufferWidthKey as String: width,
-                kCVPixelBufferHeightKey as String: height
-            ]
+            let video = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+            video.expectsMediaDataInRealTime = true
+            video.transform = transformForOrientation(orientation)
+            videoInput = video
 
             pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
-                assetWriterInput: videoInput!,
-                sourcePixelBufferAttributes: attributes
+                assetWriterInput: video,
+                sourcePixelBufferAttributes: [
+                    kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+                    kCVPixelBufferWidthKey as String: width,
+                    kCVPixelBufferHeightKey as String: height
+                ]
             )
 
-            if assetWriter?.canAdd(videoInput!) == true {
-                assetWriter?.add(videoInput!)
+            if assetWriter?.canAdd(video) == true {
+                assetWriter?.add(video)
             }
 
             if includeAudio {
@@ -74,15 +74,15 @@ class MetalVideoEncoder {
             }
 
             guard assetWriter?.startWriting() == true else {
-                zLog("❌ [MetalVideoEncoder] startWriting thất bại: \(String(describing: assetWriter?.error))")
+                zLog("❌ [VideoRecorder] startWriting thất bại: \(String(describing: assetWriter?.error))")
                 return false
             }
             self.startTimeStamp = nil
             self.isRecording = true
-            zLog("🎬 [MetalVideoEncoder] Bắt đầu ghi hình (\(width)x\(height))...")
+            zLog("🎬 [VideoRecorder] Bắt đầu ghi hình (\(width)x\(height))...")
             return true
         } catch {
-            zLog("❌ [MetalVideoEncoder] Lỗi khởi tạo AVAssetWriter: \(error)")
+            zLog("❌ [VideoRecorder] Lỗi khởi tạo AVAssetWriter: \(error)")
             return false
         }
     }
@@ -129,14 +129,12 @@ class MetalVideoEncoder {
 
         writer.finishWriting {
             let success = writer.status == .completed
-            zLog(success ? "✅ [MetalVideoEncoder] Xuất file MP4 thành công!" : "❌ [MetalVideoEncoder] Lỗi xuất file MP4")
+            zLog(success ? "✅ [VideoRecorder] Xuất file MP4 thành công!" : "❌ [VideoRecorder] Lỗi xuất file MP4")
             completion(success)
         }
     }
 
-    // 🟢 SỬA CHUẨN MA TRẬN XOAY VIDEO
-    // 🟢 ĐÃ SỬA: Transform chuẩn giữ nguyên hướng hình ảnh thực tế
-    // 🟢 SỬA CHUẨN: Đảo ngược lại góc Transform để Video MP4 không bị chổng ngược 180°
+    /// Transform của track video để player xoay đúng chiều khi xem lại (buffer luôn dọc)
     private func transformForOrientation(_ orientation: AVCaptureVideoOrientation) -> CGAffineTransform {
         switch orientation {
         case .landscapeLeft:
