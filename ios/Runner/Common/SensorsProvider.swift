@@ -1,5 +1,6 @@
 // File: Runner/Common/SensorsProvider.swift
 import AVFoundation
+//import QuartzCore
 import CoreLocation
 import CoreMotion
 import Foundation
@@ -14,6 +15,8 @@ final class MotionLocationProvider: NSObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
 
     private(set) var speedKmh = 0.0
+    private var speedValid = false
+    private var speedUpdatedAt: CFTimeInterval = 0
     private(set) var latitude = 0.0
     private(set) var longitude = 0.0
     private var yawRateUp = 0.0                 // rad/s quanh trục thẳng đứng, dương = rẽ trái (đã làm mượt)
@@ -22,6 +25,9 @@ final class MotionLocationProvider: NSObject, CLLocationManagerDelegate {
     private var orientation: AVCaptureVideoOrientation = .portrait
 
     var egoSpeedMps: Double { max(0, speedKmh / 3.6) }
+
+    /// Có số đo vận tốc GPS hợp lệ và mới (<= 3 s)? Mất tín hiệu / hầm thì false: nơi dùng không được coi là "đang đứng yên"
+    func isSpeedFresh(now: CFTimeInterval) -> Bool { speedValid && now - speedUpdatedAt <= 3.0 }
 
     /// Góc ngẩng trục camera so với phương ngang (dương = ngẩng lên); nil nếu chưa đọc được trọng lực
     var cameraElevationRad: Double? { hasGravity ? elevationRad : nil }
@@ -87,6 +93,8 @@ final class MotionLocationProvider: NSObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         speedKmh = max(0.0, location.speed * 3.6)
+        speedValid = location.speed >= 0          // CoreLocation trả -1 khi chưa có tốc độ
+        speedUpdatedAt = CACurrentMediaTime()
         latitude = location.coordinate.latitude
         longitude = location.coordinate.longitude
     }

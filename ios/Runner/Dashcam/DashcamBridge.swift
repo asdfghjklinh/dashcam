@@ -1,4 +1,4 @@
-// File: Runner/Bridge/DashcamBridge.swift
+// File: Runner/Dashcam/DashcamBridge.swift
 import AVFoundation
 import Flutter
 import Foundation
@@ -20,7 +20,7 @@ enum DashcamContract {
     }
 
     enum Event: String {
-        case onSafetyAlert, onLaneStatus, onPreviewChanged, onRecordingStateChanged, onError, onViewOrientationChanged, onComputeTuneProgress
+        case onSafetyAlert, onLaneStatus, onPreviewChanged, onRecordingStateChanged, onError, onViewOrientationChanged, onComputeTuneProgress, onSpeedAlert
     }
 }
 
@@ -148,6 +148,7 @@ final class DashcamRecorderPlugin: NSObject, FlutterPlugin {
         // Native chỉ báo SỰ KIỆN; Dart quyết định phát âm thanh gì.
         manager.onSafetyAlert = { [weak self] in self?.send(.onSafetyAlert, $0) }
         manager.onLaneStatus = { [weak self] in self?.send(.onLaneStatus, $0) }
+        manager.onSpeedAlert = { [weak self] in self?.send(.onSpeedAlert, $0) }
         manager.onPreviewChanged = { [weak self] in self?.send(.onPreviewChanged, $0) }
         manager.onRecordingStopped = { [weak self] in self?.send(.onRecordingStateChanged, $0) }
         manager.onError = { [weak self] in self?.send(.onError, $0.payload) }
@@ -195,6 +196,10 @@ final class DetectionEventPublisher {
         let runPattern: LaneRunPattern
     }
 
+    /// Cảnh báo tốc độ (xem SpeedAlertMonitor; native đã chống spam). Payload: type ("max" vượt tối đa | "min" dưới tối thiểu),
+    /// speed + limit (theo đơn vị đang chọn), unit ("kmh"|"mph"), soundAlert (luôn true). Dart phát âm cảnh báo tương ứng.
+    var onSpeedAlert: (([String: Any]) -> Void)?
+
     private var lastAlertTime: Date = .distantPast
     private var lastLaneStatus: (trusted: Bool, confidence: Int, time: CFTimeInterval)?
 
@@ -213,6 +218,19 @@ final class DetectionEventPublisher {
             "unit": isMetric ? "m" : "ft",
             "reason": alert.reason,                // 'distance' hoặc 'ttc'
             "laneConfidence": laneConfidence,      // điểm tin cậy làn đường, 0..100
+            "soundAlert": true
+        ])
+    }
+
+    // MARK: Cảnh báo tốc độ
+
+    func publishSpeedAlert(_ alert: SpeedAlert, isMetric: Bool) {
+        let k = isMetric ? 1.0 : 1.0 / 1.609344
+        onSpeedAlert?([
+            "type": alert.kind.rawValue,
+            "speed": (alert.speedKmh * k).rounded(),
+            "limit": (alert.limitKmh * k).rounded(),
+            "unit": isMetric ? "kmh" : "mph",
             "soundAlert": true
         ])
     }

@@ -11,11 +11,11 @@ import UIKit
 ///   Common/      tiện ích dùng lại cho project khác: CommonUtils, Diagnostics, SensorsProvider (IMU + GPS), VideoRecorder
 ///   CameraMng/   CameraSessionController (phần cứng), OrientationController (hướng), OverlayRenderer
 ///   Dashcam/     DashcamSettings (cài đặt Dart + quy tắc khi nào chạy model)
-///   Scheduling/  frame nào chạy model nào (DetectionScheduler), chế độ hiệu suất, fps / bitrate
+///   Scheduling   (gốc) frame nào chạy model nào (DetectionScheduler), chế độ hiệu suất, fps / bitrate
 ///   aiDetectCar/ VehicleDetector, VehicleTracking (tracker + đánh giá nguy cơ + SafetyPolicy)
 ///   aiDetectLane/ LaneEstimator, LaneGridAnalyzer, LaneModelDetector, LaneScene
-///   ComputeAuto/ ComputeAutoTuner (chọn nhân CoreML cho model làn, do Dart bấm nút)
-///   Bridge/      DashcamBridge (contract, plugin Flutter, sự kiện gửi Dart)
+///   ComputeAutoTuner (gốc)  (chọn nhân CoreML cho model làn, do Dart bấm nút)
+///   Dashcam/     DashcamBridge (contract, plugin Flutter, sự kiện gửi Dart)
 final class CameraNativeManager: NSObject, FlutterTexture {
 
     // MARK: Sự kiện gửi lên plugin
@@ -29,6 +29,11 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     var onLaneStatus: (([String: Any]) -> Void)? {
         get { events.onLaneStatus }
         set { events.onLaneStatus = newValue }
+    }
+    /// Xem DetectionEventPublisher.onSpeedAlert
+    var onSpeedAlert: (([String: Any]) -> Void)? {
+        get { events.onSpeedAlert }
+        set { events.onSpeedAlert = newValue }
     }
     var onPreviewChanged: (([String: Any]) -> Void)?
     var onRecordingStopped: (([String: Any]) -> Void)?    // Native tự dừng ghi
@@ -51,6 +56,7 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     private let statusLogger = StatusLogger()
     private let detectionStore = DetectionStore()
     private let laneShapeCache = LaneOverlayShapeCache()
+    private let speedMonitor = SpeedAlertMonitor()
 
     // MARK: Trạng thái
 
@@ -330,6 +336,12 @@ final class CameraNativeManager: NSObject, FlutterTexture {
             laneStable: laneOn && laneEstimator.isStable(now: now),
             now: now
         ))
+
+        // 0b. Cảnh báo tốc độ (tự chống spam; mất GPS thì tạm dừng đánh giá)
+        if let speedAlert = speedMonitor.evaluate(config: s.speedAlertConfig, speedKmh: sensors.speedKmh,
+                                                  isValid: sensors.isSpeedFresh(now: now), now: now) {
+            events.publishSpeedAlert(speedAlert, isMetric: s.isMetric)
+        }
 
         // 1. Làn đường lai (model CoreML + CV + quỹ đạo)
         if laneOn && schedule.runLane {

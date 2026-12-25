@@ -241,6 +241,25 @@ CÙNG LÀN không. Chỉ cần làn của xe mình.
   - Native CHỈ báo sự kiện; Dart quyết định phát tiếng píp. (Khung đỏ do native tự vẽ, không có cờ.)
 
 -------------------------------------------------------------------------------
+8B. CẢNH BÁO TỐC ĐỘ (event onSpeedAlert)
+-------------------------------------------------------------------------------
+Cài đặt từ Dart: speedAlert (Bool), speedMax, speedMin (số, CÙNG đơn vị speedUnit đang chọn kmh/mph; 0 hoặc thiếu = không báo chiều đó).
+Native đổi sang km/h để so sánh; chạy mỗi frame camera (tự lấy mẫu 1 lần/giây) từ vận tốc GPS. GPS mất tín hiệu (> 3 s không có số đo hợp lệ)
+thì tạm dừng đánh giá, KHÔNG coi là đứng yên. Đổi cấu hình thì thuật toán làm lại từ đầu.
+Event: onSpeedAlert {type: "max"|"min", speed, limit (theo đơn vị đang chọn, làm tròn), unit: "kmh"|"mph", soundAlert: true}. Dart phát âm tương ứng.
+Chiều VƯỢT TỐI ĐA (vô tình, vì an toàn): vượt liên tục >= 3 s thì báo; còn vượt thì nhắc lại mỗi 30 s, tối đa 3 lần mỗi đợt;
+  xuống dưới (tối đa - 3 km/h) thì làm mới đợt.
+Chiều DƯỚI TỐI THIỂU (phân biệt cố tình / vô tình):
+  1. Chỉ báo khi đã "vào guồng": chạy >= tối thiểu liên tục 10 s. Mới khởi hành / vừa dừng (< 5 km/h: đèn đỏ, trạm) thì chưa báo; thoát guồng khi dừng.
+  2. Phanh / giảm tốc gấp (giảm >= 12 km/h trong 6 s trước khi xuống dưới ngưỡng) = cố tình: tắt báo tới khi vào guồng lại.
+  3. Phải thấp liên tục >= 5 s mới báo (tụt từ từ = vô tình).
+  4. Đang giảm tốc tiếp (>= 0.3 km/h mỗi giây trong 8 s) thì chưa báo: sắp tới đích / trạm dừng.
+  5. Sau khi báo: tốc độ không tăng = người lái chủ ý chạy chậm, không báo lại; chỉ nhắc lại khi đã tăng >= 2 km/h mà vẫn chưa đủ
+     và cách lần trước >= 45 s. Hai đợt báo liên tiếp cách nhau >= 20 s.
+Hằng số: SpeedAlertPolicy.
+Kiến trúc event: 3 event RIÊNG (onSafetyAlert, onLaneStatus, onSpeedAlert), không gộp: ngữ nghĩa khác nhau (cảnh báo một lần / trạng thái định kỳ), payload khác hẳn.
+
+-------------------------------------------------------------------------------
 9. TRẠNG THÁI LÀN GỬI VỀ DART (onLaneStatus)
 -------------------------------------------------------------------------------
 Gửi khi model làn đang chạy: tối đa 1 lần/giây, khi đổi tin cậy (>= 10 điểm hoặc đổi trusted) hoặc
