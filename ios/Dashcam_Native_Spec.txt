@@ -1,0 +1,322 @@
+===============================================================================
+TÀI LIỆU SPEC / REQUIREMENT - NATIVE DASHCAM (iOS trước, Android sau)
+Ứng dụng Flutter. Native lo: camera, ghi video, vẽ overlay, nhận diện xe, nhận diện làn,
+cảnh báo khoảng cách an toàn. Dart lo: giao diện, cài đặt, phát âm thanh cảnh báo.
+Mọi con số dưới đây là giá trị đang dùng, có thể chỉnh nhưng nên gom vào một file hằng số.
+===============================================================================
+
+-------------------------------------------------------------------------------
+1. TỔNG QUAN & NGUYÊN TẮC
+-------------------------------------------------------------------------------
+- Ghi video H.264 (High, auto level), MP4, luôn LƯU DỌC (frame camera luôn portrait); hướng
+  xem lại do metadata transform (xoay) của track video quyết định.
+- Overlay vẽ thẳng vào từng frame trước khi ghi (cùng thấy trên preview và trong file video).
+- Phải chạy được 3-5 giờ liên tục: tối ưu pin và nhiệt là yêu cầu quan trọng. Mọi model chỉ
+  chạy khi thật sự có chức năng dùng kết quả.
+- Ưu tiên hiệu suất hơn hỗ trợ iOS cũ (iOS 16+ là mục tiêu chính; iOS 15 chạy được nhưng chậm hơn).
+- Hai model nhận diện:
+    (a) Model XE: EfficientDet-Lite0 (TFLite, đầu vào 320x320).
+    (b) Model LÀN: mạng phân vùng kiểu TwinLiteNet (iOS: CoreML, đầu vào 640x360 = 16:9),
+        kết hợp với thị giác máy tính (CV) và quỹ đạo từ cảm biến.
+- Tầng Dart KHÔNG cần đổi các cài đặt kỹ thuật; native tự điều tiết tải theo performanceMode.
+
+-------------------------------------------------------------------------------
+2. GIAO TIẾP DART <-> NATIVE (MethodChannel "com.app.dashcam/recorder")
+-------------------------------------------------------------------------------
+Dart gọi native:
+  initializeCamera(args settings)   -> trả textureId (Int64) để Flutter hiển thị preview
+  updateSettings(args settings)     -> true
+  startRecording(args: path + settings) -> bool (true nếu bắt đầu ghi được)
+  stopRecording                     -> bool (true nếu xuất file MP4 thành công)
+  dispose                           -> true
+Native gọi Dart (sự kiện):
+  onSafetyAlert(payload)            (mục 8)
+  onLaneStatus(payload)             (mục 9)
+
+Các khoá cài đặt (thiếu khoá = giữ giá trị trước đó; sai giá trị = dùng mặc định):
+  resolution: "360p"|"480p"|"540p"|"720p"(mặc định)|"1080p"|"1440p"|"4k"
+  orientation: "portrait"|"landscape"|"auto"(mặc định)
+  appName: String (hiện ở góc dưới trái; mặc định "Dashcam")
+  speedUnit: "kmh"(mặc định)|"mph"
+  roadType: "street"(mặc định)|"highway"
+  soundDistanceAlert: Bool           Cảnh báo khoảng cách an toàn (mục 8)
+  aiDetectCar: "turnOff"|"veryLow"|"low"|"medium"|"high"|"veryHigh"
+  showCarBounding: Bool              Hiện khung quanh xe phía trước
+  boundingLabel: "turnOff"|"distance"|"stopTime"|"showBoth"
+  aiDetectLane: giống aiDetectCar
+  showLaneBounding: Bool             Hiện làn đường
+  performanceMode: "powerSaving"|"normal"(mặc định)|"performance"
+  laneRunPattern: String "cv:model" (tuỳ chọn, ghi đè mẫu xen kẽ của mức, vd "8:4")
+  detectScheduleMode: "staggered"(mặc định)|"synchronized"|"natural" (tuỳ chọn)
+  measureCompute: Bool? (iOS, tuỳ chọn; mục 11)
+Dart KHÔNG còn gửi: aiDetectCarPercent, aiDetectLanePercent, nativeAutoThrottle (đã bỏ).
+
+Ràng buộc đã xử lý ở tầng Dart (native vẫn phải chịu được dữ liệu "không nhất quán"):
+  - Chỉ bật được showCarBounding / boundingLabel khi aiDetectCar bật; bật một trong hai sẽ tự bật
+    aiDetectCar ở veryLow. aiDetectCar tắt = hai chức năng này tắt theo.
+  - Chỉ bật được showLaneBounding khi aiDetectLane bật; bật nó sẽ tự bật aiDetectLane ở veryLow.
+  - Chỉ bật được soundDistanceAlert khi CẢ HAI aiDetectCar và aiDetectLane bật (mọi mức); bật cảnh
+    báo sẽ tự bật cả hai ở veryLow. Tắt cảnh báo KHÔNG tự tắt hai model (người dùng có thể muốn
+    thử các chức năng phụ trợ).
+  - Hậu quả: có thể có trạng thái "model bật nhưng không có chức năng dùng" -> NATIVE tự quyết
+    định không chạy model đó (mục 7).
+
+-------------------------------------------------------------------------------
+3. CAMERA, ĐỘ PHÂN GIẢI, HƯỚNG, FPS, BITRATE
+-------------------------------------------------------------------------------
+Camera sau góc rộng (wide). Định dạng pixel 32BGRA, bỏ frame trễ khi xử lý không kịp.
+Độ phân giải -> kích thước video (rộng x cao, dọc) và bitrate gốc:
+  360p 360x640 1.2 Mbps | 480p 480x854 2.0 | 540p 540x960 2.5 | 720p 720x1280 3.5 (mặc định)
+  1080p 1080x1920 6.0 | 1440p 1440x2560 10.0 | 4k 2160x3840 18.0
+Preset camera: 360p/480p -> 640x480; 540p -> 960x540; 720p -> 1280x720; 1080p -> 1920x1080;
+  1440p/4k -> 3840x2160 (nếu không hỗ trợ thì hạ xuống 1080p rồi 720p).
+Hướng overlay/ghi:
+  - "portrait": luôn dọc.
+  - "landscape"/"auto": theo hướng điện thoại đo bằng gia tốc kế (gravity, 10 Hz, ngưỡng |g|>0.3;
+    |gx|>|gy| là ngang). Nếu máy đang ngang thì dùng hướng ngang đó; nếu không, landscape ->
+    landscapeLeft, auto -> portrait.
+  - Khi đang ghi: hướng KHÓA tại lúc bắt đầu ghi, không đổi giữa chừng.
+FPS + bitrate theo performanceMode (áp bitrate khi BẮT ĐẦU ghi; fps áp ngay):
+  powerSaving : 24 fps, bitrate x0.80
+  normal      : 30 fps, bitrate x0.90 (mặc định)
+  performance : 30 fps, bitrate x1.00
+  (24 fps x0.8 và 30 fps x0.9 giữ gần như nguyên "bit trên mỗi frame". Chỉ dùng 24 hoặc 30 vì
+  fps lẻ như 27 gây giật nhẹ khi xem lại trên màn 60/120 Hz.)
+  Kẹp fps vào dải camera hỗ trợ; đặt lại fps mỗi khi đổi preset. Khoá fps (min=max frame duration).
+Telemetry cập nhật: thời gian mỗi 1 giây; tốc độ và vị trí từ GPS.
+
+-------------------------------------------------------------------------------
+4. OVERLAY TRÊN VIDEO (vẽ bằng GPU, cache chữ)
+-------------------------------------------------------------------------------
+Bốn góc (chữ trắng đậm, đổ bóng đen, lề ngang 36 px, lề dọc 32 px, tính theo khung xem):
+  trên trái: ngày giờ (định dạng ngày short + giờ medium theo locale hệ thống)
+  trên phải: toạ độ GPS dạng độ-phút "DDD° MM.mmm' E, DD° MM.mmm' N"
+  dưới trái: appName
+  dưới phải: tốc độ "N km/h" hoặc "N mph" (làm tròn nguyên)
+  (Cần bổ sung: khi chưa có quyền / chưa có GPS hiển thị "Unknow" / "XX km/h".)
+Làn đường (khi showLaneBounding và làn đáng tin, mục 7/9): đa giác xanh dương nhạt, trong suốt,
+  giữa hai mép làn của xe mình; nằm DƯỚI khung xe; cắt mép dưới theo đường mép táp lô (từng
+  mép làn cắt tại giao điểm riêng của nó với mép táp lô), cắt phía xa theo đoạn đường model thấy.
+  Dựng lại khoảng 6 lần/giây, giữa hai lần dùng lại hình cũ.
+Khung xe (khi showCarBounding): viền dày 4 px, xanh lá (0, 0.95, 0.4) bình thường, đỏ (1, 0.15, 0.15)
+  khi xe vi phạm khoảng cách an toàn.
+Nhãn xe (boundingLabel): "distance" = khoảng cách DƯỚI khung ("%.1f m" hoặc "%.1f ft");
+  "stopTime" = thời gian dừng TRÊN khung ("%.1fs"); "showBoth" = cả hai; "turnOff" = không nhãn.
+  Màu nhãn theo xe nguy hiểm (đỏ) hay không (xanh).
+  Thời gian dừng = v_xe_mình / 7 m/s2 (giả định giảm tốc 7 m/s2); chỉ hiện khi v >= 1.5 m/s.
+Đơn vị ft = mét x 3.28084.
+
+-------------------------------------------------------------------------------
+5. MODEL XE (EfficientDet-Lite0)
+-------------------------------------------------------------------------------
+- TFLite 320x320, 19206 anchor, 90 lớp COCO; chỉ giữ lớp xe: Car(2), Motorcycle(3), Bus(5), Truck(7).
+- iOS 16+: delegate GPU (Metal); thấp hơn: 4 luồng CPU. Android: GPU/NNAPI delegate.
+- Ngưỡng: confidence >= 0.32; NMS IoU 0.40; khử trùng lặp IoU 0.60. Hộp rộng hơn 40% bề rộng ảnh
+  cần score >= 0.50. Tỉ lệ khung (rộng/cao, pixel) phải trong [0.30, 3.2].
+- Hai kiểu đưa ảnh vào: ROI vuông cắt quanh tâm (x 0.5, y 0.58 của ảnh) giữ nguyên độ phân giải
+  (tốt cho xe xa), và toàn khung letterbox mỗi 4 lần suy luận (bắt xe gần / rìa). Ánh xạ ngược
+  hộp về toạ độ ảnh đứng; hộp chạm mép bị cắt thì bỏ.
+- Cổng thô quanh trục đường: bỏ vật thể có đáy hộp cao hơn chân trời + 3% chiều cao ảnh; bỏ vật
+  thể có tâm lệch trục (x=0.52 bề rộng) quá nửa bề rộng cho phép = 6% bề rộng + dy x (G/1.4)
+  trong đó dy = khoảng cách pixel từ chân trời, G = 6.5 m (khi model làn đang chạy: thấy cả làn bên)
+  hoặc 3.0 m (khi không có làn).
+- Khoảng cách (mô hình pinhole): d = 0.85 x H / (chiều cao hộp pixel / cạnh dài ảnh), H = 1.55 m
+  (Car, Motorcycle) hoặc 2.8 m (Bus, Truck); chiều cao chuẩn hoá tối thiểu 0.015; kẹp [1, 150] m;
+  bỏ xe xa hơn 115 m; làm tròn bước 0.5 m. 0.85 = hệ số tiêu cự: f_px = 0.85 x cạnh dài ảnh.
+- Tracker: ghép theo IoU >= 0.30; làm mượt vị trí alpha 0.6, khoảng cách alpha 0.5; giữ track
+  0.5 s khi mất; tối đa 2 lần trượt liên tiếp; tuổi tối đa 3 s; tối đa 6 track. Mỗi track có id ổn
+  định, số lần xác nhận (hits), lịch sử khoảng cách 1.5 s. Tốc độ lại gần (closing speed, m/s,
+  dương = đang lại gần) = độ dốc hồi quy tuyến tính khoảng cách theo thời gian (cần >= 3 điểm).
+- Chạy trên hàng đợi riêng; cờ "đang bận" bỏ frame mới khi lượt trước chưa xong.
+
+-------------------------------------------------------------------------------
+6. MODEL LÀN (lai: model phân vùng + CV + cảm biến)
+-------------------------------------------------------------------------------
+Mục tiêu: tìm 2 mép làn của chính xe mình (trái/phải) để (a) vẽ làn, (b) biết xe phía trước có
+CÙNG LÀN không. Chỉ cần làn của xe mình.
+
+6.1 Model và vùng đưa vào
+- MỘT model hướng ngang (LaneNetLandscape, đầu vào ảnh 640x360, đầu ra: lane_mask bắt buộc và
+  road_mask tuỳ chọn = mặt đường). Ảnh ngang và ảnh dọc dùng CHUNG một đường code.
+- Khác biệt DUY NHẤT: vùng ảnh đưa vào model. Cắt bỏ phía trên (trời) và phía dưới (táp lô) theo
+  tỉ lệ chiều cao ảnh rồi LETTERBOX (co đều, căn giữa, phần thừa tô đen) vào khung 16:9:
+    ảnh ngang: cắt trên 0, dưới 0 | ảnh dọc: cắt trên 20%, dưới 10% (biến dễ chỉnh).
+  Mặt nạ model được ánh xạ ngược về toạ độ ảnh đứng.
+- Ngưỡng mặt nạ lane: 110/255. Mặt nạ "loá" (tỉ lệ pixel dương <= 0.0005 hoặc >= 0.20) bị bỏ.
+- Lưới xử lý CV: 256x128 điểm. Số điểm tối đa 4000.
+
+6.2 Hình học camera (dùng chung xe và làn)
+- Tâm hội tụ ngang mặc định x = 0.52 (lái xe bên phải); chân trời mặc định y = 0.45 chiều cao ảnh
+  khi chưa học được; chiều cao camera 1.4 m; tiêu cự f_px = 0.85 x cạnh dài ảnh; bề rộng làn danh
+  định 3.5 m (bán kính dự phòng 1.75 m); bề rộng vạch 0.15 m; hàng tham chiếu y = 0.88; vùng quan
+  tâm bắt đầu 5% chiều cao dưới chân trời.
+- Chân trời tức thời từ góc ngẩng điện thoại (con quay/gia tốc kế: sin(elev) = gz), sau đó chỉnh
+  theo điểm hội tụ học được.
+
+6.3 Học cảnh (SceneCalibrator, lưu bền vững theo hướng dọc/ngang)
+- Học dần (histogram suy giảm 0.995) trong lúc xe chạy từ 5 m/s trở lên (đặt 0 khi test bàn):
+  điểm hội tụ (x, y = chân trời), 2 giao điểm của mép táp lô với 2 mép khung (dashboardLeftY/RightY),
+  2 điểm bắt đầu làn phía gần (nearLeftX/RightX), hệ số bề rộng làn (widthScale = bề rộng đo/bề rộng
+  kỳ vọng).
+- Đủ tin cậy khi: điểm hội tụ trọng số >= 12, táp lô >= 6, điểm bắt đầu làn >= 12.
+- Phát hiện gắn lại điện thoại / đổi dốc: bỏ phiếu >= 12 phiếu khi góc lệch > 1 độ so với mức
+  chậm (EMA ~5 s); gắn lại thì học lại từ đầu. Mặc định táp lô khi chưa học: y = 0.90.
+- Khi cần (ảnh cắt mất đáy, chưa học táp lô): dò táp lô tối đa 12 lần bằng frame nhìn nửa dưới ảnh.
+- Vẽ làn đi từ 2 điểm bắt đầu gần tới điểm hội tụ, không vẽ lên táp lô.
+
+6.4 Hai loại frame xử lý làn: CV và MODEL, xen kẽ theo mẫu "cv:model"
+- Frame CV: lọc sườn (ridge), Hough có chuẩn hoá độ dốc, bám theo kết quả model gần nhất (anchor,
+  dung sai 0.35 bề rộng làn + 0.1 x tuổi; anchor sống 4 s khi đường thẳng, 1.2 s khi đường cong).
+- Frame MODEL: chạy model, lấy điểm vạch từ mặt nạ rồi Hough; cũng cập nhật mặt đường/táp lô.
+- Mẫu mặc định theo mức: veryLow 1:9 | low 1:3 | medium 2:3 | high 3:2 | veryHigh 3:1
+  (Dart ghi đè bằng laneRunPattern, vd "0:1" chỉ model, "1:0" chỉ CV).
+  Đo thực tế (iPhone 11 Pro Max, Release): CV ~5-10 ms/lần, model ~86-100 ms (GPU) hoặc ~200 ms (ANE).
+- Làm mượt: alpha 0.7 (frame model), 0.4 (CV có anchor), 0.3 (CV tự do). Từ chối nhảy vọt đột ngột.
+  Giữ kết quả cũ tối thiểu max(1.2 s, 3/tần suất vẽ) rồi suy giảm độ tin cậy.
+- Độ cong quỹ đạo từ tốc độ quay (yaw rate, làm mượt 0.3) chia cho tốc độ, kẹp +-1/40 m^-1,
+  chỉ dùng khi v >= 3 m/s.
+- Độ tin cậy (confidence 1-100) kết hợp: độ phủ vạch, tương phản, ánh sáng (tối: x0.7), đường cong
+  (x0.55 khi cong gắt, x0.75 khi cong nhẹ), có trong làn hay không, tuổi dữ liệu. Nếu không thấy vạch
+  mà chỉ có quỹ đạo: 30 (v >= 8 m/s) hoặc 10; dữ liệu học: 30/10.
+- Nguồn kết quả (source): hybrid | model | vision | visionOneLine | trajectory | learned | none.
+- NGƯỠNG TIN CẬY: làn chỉ được vẽ và chỉ được dùng để xét "cùng làn" / cảnh báo khi
+  confidence >= 50 (laneTrustMinConfidence). Nguồn "learned"/"trajectory" yếu không bao giờ đạt 50.
+- Các hành vi khi tắt: aiDetectLane = turnOff (hoặc model không được dùng) thì giải phóng model và
+  lưu dữ liệu học.
+
+-------------------------------------------------------------------------------
+7. KHI NÀO CHẠY TỪNG MODEL (QUY TẮC QUYẾT ĐỊNH CỦA NATIVE)
+-------------------------------------------------------------------------------
+  CẢNH BÁO HIỆU LỰC  = soundDistanceAlert  VÀ  aiDetectCar != turnOff  VÀ  aiDetectLane != turnOff
+  CHẠY MODEL XE      = aiDetectCar != turnOff  VÀ  (showCarBounding  HOẶC  boundingLabel != turnOff
+                                                    HOẶC  CẢNH BÁO HIỆU LỰC)
+  CHẠY MODEL LÀN     = aiDetectLane != turnOff VÀ  (showLaneBounding HOẶC  CẢNH BÁO HIỆU LỰC)
+                       (tuỳ chọn cờ laneAssistsCarClassification, mặc định TẮT: nếu bật thì có xe
+                        hiển thị cũng chạy làn để ẩn xe ngược chiều / xe đỗ lề)
+- Mức bật nhưng không chức năng nào dùng kết quả: KHÔNG chạy model đó (chỉ lưu biến ở Dart).
+- Khung đỏ / khoảng cách đỏ khi vi phạm và tiếng píp đều thuộc về CẢNH BÁO: chỉ có khi cảnh báo hiệu lực.
+- Chỉ MỘT model chạy: không dùng bộ điều phối DetectMng; model đó tự lấy mẫu theo tỉ lệ của nó.
+
+-------------------------------------------------------------------------------
+8. CẢNH BÁO KHOẢNG CÁCH AN TOÀN
+-------------------------------------------------------------------------------
+8.1 Ngưỡng khoảng cách an toàn theo tốc độ xe mình (km/h, v) và roadType; chỉ đánh giá khi v > 0:
+  roadType "street" (đường phố): v<5: 3 m | <10: 6 | <15: 8 | <30: 10 | <40: 15 | <50: 20 | <60: 25
+      | 60..80: 55 | 80..100: 70 | >100: 100
+  roadType "highway" (cao tốc): v<60: KHÔNG đánh giá | v=60: 35 m | 60..80: 55 | 80..100: 70 | >100: 100
+  (đổi đơn vị hiển thị mph/ft chỉ ảnh hưởng hiển thị, tính toán luôn theo mét và km/h)
+
+8.2 Phân loại từng xe (chỉ xe có hits >= 2 mới được vẽ; hits >= 3 mới được cảnh báo):
+- Chuyển động (cần v_ego >= 5.5 m/s, hits >= 3, có closing speed): tỉ lệ r = closing / v_ego:
+    r >= 1.45: NGƯỢC CHIỀU | 0.75 <= r < 1.45: ĐỨNG YÊN | r < 0.75: CÙNG CHIỀU. Không đủ điều kiện: chưa rõ.
+- Thuộc làn: tỉ lệ phần hộp xe nằm trong hành lang làn tại đáy hộp; vào làn khi >= 0.55, đã trong
+  làn thì chỉ rời khi < 0.30 (trễ, tránh chớp). Chỉ xét khi làn đáng tin (confidence >= 50). Không có
+  làn đáng tin: "chưa rõ".
+- ẨN (không vẽ, không cảnh báo): ngược chiều mà không ở trong làn; đứng yên và ngoài làn (đỗ lề);
+  đứng yên, chưa rõ làn và xa hơn 40 m.
+
+8.3 Điều kiện CẢNH BÁO một xe (tất cả phải đúng):
+  cảnh báo hiệu lực; có ngưỡng an toàn (8.1); xe có hits >= 3; không phải ngược chiều;
+  xe CÙNG LÀN (làn đáng tin và xe trong làn).
+  Lý do:
+   - "distance": khoảng cách < ngưỡng an toàn. Phải duy trì liên tục >= 0.5 s.
+   - "ttc": đang lại gần > 2 m/s, khoảng cách/closing < 2.5 s, và khoảng cách < 1.6 x ngưỡng
+     (xe trước phanh gấp / xe chen). Phải duy trì >= 0.2 s.
+  Nhiều xe: chọn xe gần nhất. Xe vi phạm có khung và nhãn ĐỎ.
+8.4 GỬI SỰ KIỆN ÂM THANH VỀ DART (onSafetyAlert):
+  - Chỉ gửi khi cảnh báo hiệu lực (soundDistanceAlert bật, xe + làn đều không turnOff, cả hai model
+    đang chạy) VÀ có xe vi phạm theo 8.3.
+  - Giãn cách tối thiểu 2.5 giây giữa hai sự kiện.
+  - Payload: distance (số, theo đơn vị hiển thị m hoặc ft), unit ("m"|"ft"), reason ("distance"|"ttc"),
+    laneConfidence (Int), soundAlert (luôn true).
+  - Native CHỈ báo sự kiện; Dart quyết định phát tiếng píp. (Khung đỏ do native tự vẽ, không có cờ.)
+
+-------------------------------------------------------------------------------
+9. TRẠNG THÁI LÀN GỬI VỀ DART (onLaneStatus)
+-------------------------------------------------------------------------------
+Gửi khi model làn đang chạy: tối đa 1 lần/giây, khi đổi tin cậy (>= 10 điểm hoặc đổi trusted) hoặc
+mỗi 5 giây. Khi làn tắt gửi 1 lần enabled=false.
+Payload: enabled, trusted (confidence >= 50), confidence, minConfidence (50), source, frequency
+(mức aiDetectLane), modelActive (model chạy trong 4 s gần đây), runPattern ("cv:model"),
+horizonCalibrated, dashboardCalibrated, laneStartLearned, slopeMode, horizonY, vanishingX,
+dashboardLeftY, dashboardRightY, nearLeftX, nearRightX.
+
+-------------------------------------------------------------------------------
+10. ĐIỀU PHỐI TẢI: TẦN SUẤT LẤY MẪU, performanceMode, DetectMng
+-------------------------------------------------------------------------------
+10.1 Mức lấy mẫu (% số frame camera đem ra xử lý) - chia vùng 5-95%, mỗi mức một vùng rộng 18:
+  veryLow 5-23 | low 23-41 | medium 41-59 | high 59-77 | veryHigh 77-95
+  Điểm dưới / giữa / trên: 5/23/41/59/77 | 14/32/50/68/86 | 23/41/59/77/95.
+  Cả xe và làn dùng cùng bảng: cùng mức thì hai model xử lý số frame gần bằng nhau
+  (với làn, số frame đó gồm cả CV lẫn model theo mẫu xen kẽ).
+10.2 performanceMode chọn điểm trong vùng và cách hạ tải. Hệ số tối thiểu sau hạ tải: 2%.
+  Điều kiện hạ tải: HOT = nhiệt serious/critical hoặc Low Power Mode; STATIONARY = tốc độ < 1 m/s;
+  SPARSE (từng model): làn "ổn định" liên tục >= 8 s (model làn); không thấy xe nào liên tục >= 5 s
+  (model xe).
+  - performance: điểm TRÊN, KHÔNG hạ tải.
+  - normal (mặc định): điểm GIỮA; nếu HOT hoặc STATIONARY hoặc SPARSE (của model đó) -> hạ về điểm
+    DƯỚI của chính mức đó.
+  - powerSaving: điểm DƯỚI; nếu HOT hoặc STATIONARY -> hạ thêm MỘT mức (veryLow giữ nguyên) rồi lấy
+    điểm dưới; nếu SPARSE -> chia thêm 1.75 (thưa hơn 1.5-2 lần).
+  performanceMode cũng chọn fps + bitrate (mục 3).
+10.3 DetectMng (chỉ khi CẢ HAI model cùng chạy; một model thì bỏ qua DetectMng):
+  - Tránh hai model nặng cùng chạy trên một frame: mỗi model có "tín dụng" cộng dồn theo tỉ lệ %, tối
+    đa 1.75, chạy khi đủ 1; model đang bận bị loại khỏi kế hoạch frame đó.
+  - Mode "staggered" (mặc định): lệch pha, thường một model mỗi frame (hai model nếu tổng tỉ lệ > 1).
+    "synchronized": chạy cùng frame. "natural": mỗi model tự lấy mẫu độc lập, không điều phối.
+10.4 Thực tế đo được: iPhone 11 Pro Max, Release, 30 fps, medium: xe ~12/s, làn ~6-11/s; trần mỗi
+  model = 1000 / thời gian một lần chạy (xe ~34 ms, làn ~90-200 ms theo nhân), vượt trần thì cờ
+  bận bỏ frame.
+
+-------------------------------------------------------------------------------
+11. CHỌN NHÂN CHẠY MODEL LÀN (iOS CoreML) - ComputeAutoTuner
+-------------------------------------------------------------------------------
+- Có 4 lựa chọn: cpuAndGPU (mặc định lúc khởi động, thử đầu tiên), all, neuralEngine (CPU+ANE),
+  cpuOnly. Kinh nghiệm đo: Neural Engine thế hệ cũ có thể CHẬM hơn GPU vì các lớp conv giãn nở 8/16
+  và khối attention không chạy được trên ANE (rơi xuống CPU, nhiều lần chuyển nhân).
+- Lưu kết quả (nhân tốt nhất) vào bộ nhớ bền (UserDefaults) kèm chuỗi phiên bản iOS (gồm build).
+  Lần mở app sau dùng ngay nhân đã lưu. CHỈ đo lại khi: chưa có kết quả; hoặc iOS đã được nâng cấp
+  (chuỗi phiên bản khác); hoặc Dart gửi measureCompute = true (một lần khi đổi từ khác true sang true).
+  measureCompute = false: không tự đo; không gửi: tự đo khi cần.
+- Khi nào bắt đầu đo: khi dùng model làn (hoặc Dart ép), sau 3 s, chạy nền. Mỗi nhân: nạp model, đưa ảnh
+  giả 640x360, bỏ N mẫu đầu, lấy M mẫu thời gian predict; ghi thêm CPU/lần, RAM, nhiệt, pin, số lớp chạy
+  ở từng nhân, và tải thật của pipeline (frame/s, xe/s, thời gian detector xe).
+    Không ghi hình: bỏ 6 + 30 mẫu, 2 vòng, nghỉ 3 s. Đang ghi hình: bỏ 5 + 20 mẫu, 2 vòng, nghỉ 2 s.
+- Chọn: nhỏ nhất theo "chu kỳ" = trung vị predict làn + thời gian detector xe thật (nếu có đủ mẫu >= 5).
+  Các nhân trong 10% so với nhanh nhất thì chọn nhân ít tốn CPU hơn (chênh > 5%), rồi nhân tiết kiệm
+  điện hơn theo thứ tự ANE < all < GPU < CPU.
+- Điều kiện đo phải ĐỒNG NHẤT: trong lúc đo nếu bắt đầu/dừng ghi hình, hoặc đổi aiDetectCar,
+  aiDetectLane, performanceMode, laneRunPattern, detectScheduleMode, resolution thì bỏ dữ liệu và đo
+  lại từ đầu (tối đa 8 lần tự đo lại mỗi lần chạy app). Bấm ghi hình khi đo chưa xong: huỷ, đo lại
+  trong lúc đang ghi với bộ đo nhanh.
+- HUỶ (không lưu, thử lại sau): máy nóng (serious/critical) hoặc Low Power Mode.
+- Trong lúc đo, model làn trong pipeline tạm dừng (làn chạy bằng CV).
+- Android: tương tự nên có cơ chế chọn delegate (GPU/NNAPI/CPU) theo thiết bị; không bắt buộc giống hệt.
+
+-------------------------------------------------------------------------------
+12. NHIỆT, PIN, LOG
+-------------------------------------------------------------------------------
+- Theo dõi thermalState + Low Power Mode (làm tươi mỗi 5 s) để quyết định HOT (mục 10).
+- Log theo dõi (ghi vào file + console, kể cả Release): mỗi 5 s [Timing] (thời gian trung bình/lớn nhất
+  của car.invoke, car.total, lane.CV.total, lane.MODEL.total, lane.predict), [DetectMng]
+  (frame/s, xe/s, làn/s, số frame chung), [Thermal] (nhiệt, Low Power, % pin, fps, chế độ, đang ghi);
+  mọi dòng [AutoTune]; lỗi khởi tạo / ghi hình. Log chi tiết gỡ lỗi (vd từng frame làn) chỉ print.
+
+-------------------------------------------------------------------------------
+13. ĐIỂM CẦN LƯU Ý KHI VIẾT CHO ANDROID
+-------------------------------------------------------------------------------
+- Giữ NGUYÊN toàn bộ logic ở mục 5-10 (là logic thuần toán học, không phụ thuộc nền tảng): ngưỡng,
+  mẫu xen kẽ, hạ tải, phân loại xe, điều kiện cảnh báo, payload sự kiện.
+- Thay phần phụ thuộc nền tảng: CameraX/Camera2 (fps, độ phân giải), MediaCodec (H.264, bitrate), OpenGL/Vulkan
+  hoặc Canvas để vẽ overlay, TFLite (GPU delegate) cho xe và TFLite/NNAPI cho làn (cần chuyển model
+  làn sang TFLite), SensorManager (gia tốc kế/con quay), FusedLocation (GPS).
+- Hạ nhiệt/pin: BatteryManager + PowerManager (thermal status, power save mode) thay cho thermalState/Low Power Mode.
+
+-------------------------------------------------------------------------------
+14. VIỆC CHƯA LÀM / NGOÀI PHẠM VI HIỆN TẠI
+-------------------------------------------------------------------------------
+- Hiển thị "Unknow" / "XX km/h" khi không có quyền vị trí; nhật ký native ra file riêng; sự kiện xác nhận
+  startRecording; sự kiện trạng thái hệ thống (onSystemStatus); điều khiển fps/bitrate động giữa chừng;
+  phiên bản Android; tái cấu trúc tầng Dart (người dùng tự làm).
+- Sự kiện báo tiến độ đo nhân (onComputeTune) cho nút đo ở Dart: chưa có (chỉ có log).
+===============================================================================
