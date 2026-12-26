@@ -264,7 +264,8 @@ class SetSys {
   final DetectScheduleMode detectScheduleMode;
   final bool? measureCompute;
 
-  Map<String, Object?> toJson() => {
+  /// What native needs, and only that.
+  Map<String, Object?> toNativeJson() => {
         'aiDetectCar': aiDetectCar.wire,
         'showCarBounding': showCarBounding,
         'boundingLabel': boundingLabel.wire,
@@ -276,15 +277,6 @@ class SetSys {
         'speedAlertSmart': speedAlertSmart,
         'speedMax': speedMax,
         'speedMin': speedMin,
-        // Stored for Dart; native ignores them.
-        'maxAlertHighway': maxAlertHighway,
-        'maxAlertStreet': maxAlertStreet,
-        'minAlertHighway': minAlertHighway,
-        'minAlertStreet': minAlertStreet,
-        'customMaxHighway': customMaxHighway?.toJson(),
-        'customMaxStreet': customMaxStreet?.toJson(),
-        'customMinHighway': customMinHighway?.toJson(),
-        'customMinStreet': customMinStreet?.toJson(),
         'resolution': resolution.wire,
         'performanceMode': performanceMode.wire,
         'speedUnit': speedUnit.wire,
@@ -294,6 +286,20 @@ class SetSys {
         'laneRunPattern': laneRunPattern,
         'detectScheduleMode': detectScheduleMode.wire,
         'measureCompute': measureCompute,
+      };
+
+  /// What is saved on the device: the native fields plus Dart's own memory
+  /// of the speed switches and typed limits.
+  Map<String, Object?> toJson() => {
+        ...toNativeJson(),
+        'maxAlertHighway': maxAlertHighway,
+        'maxAlertStreet': maxAlertStreet,
+        'minAlertHighway': minAlertHighway,
+        'minAlertStreet': minAlertStreet,
+        'customMaxHighway': customMaxHighway?.toJson(),
+        'customMaxStreet': customMaxStreet?.toJson(),
+        'customMinHighway': customMinHighway?.toJson(),
+        'customMinStreet': customMinStreet?.toJson(),
       };
 
   SetSys copyWith({

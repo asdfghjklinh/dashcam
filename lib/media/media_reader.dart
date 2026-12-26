@@ -1,4 +1,5 @@
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 
 import 'mp4_info.dart';

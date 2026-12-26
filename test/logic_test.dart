@@ -68,6 +68,16 @@ void main() {
     expect(s.withSpeedMax(null).speedMax, 120);
   });
 
+  test('native gets only what it uses', () {
+    final s = const SetSys().withSpeedMax(100);
+    final sent = s.toNativeJson();
+    expect(sent['speedMax'], 100);
+    expect(sent.keys.where((k) => k.startsWith('custom') || k.startsWith('maxAlert')), isEmpty);
+    // Flat values only, so the "did anything change?" check works.
+    expect(sent.values.whereType<Map<Object?, Object?>>(), isEmpty);
+    expect(s.toJson()['customMaxHighway'], isNotNull);
+  });
+
   test('SetSys survives a JSON round trip', () {
     const original = SetSys(
       resolution: VideoResolution.k4,

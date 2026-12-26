@@ -71,7 +71,6 @@ Dừng quay thì native gửi lại hướng hiện tại. Đổi cài đặt h�
 
 Settings gửi kèm `speedAlert` (bool), `speedMax`, `speedMin` (int, theo `speedUnit`; 0 = không cảnh báo ngưỡng đó).
 `speedAlertSmart` (bool): true thì native lọc cảnh báo lúc mới khởi hành và cảnh báo lặp.
-Các khoá `custom*`, `maxAlert*`, `minAlert*` chỉ để Dart lưu, native bỏ qua.
 
 Event `onSpeedAlert`: `{type: "max"|"min", speed, limit, unit: "kmh"|"mph", soundAlert}`.
 
