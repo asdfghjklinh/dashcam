@@ -4,16 +4,16 @@ cd path_to_this_folder/assets/sounds
 python3 -m venv .
 source bin/activate
 python3 -m pip install numpy scipy
-python3 ADAS_Sound_Pack_V1.py
+python3 V1_ADAS_Sound_Pack.py
 
 
 Kết quả đầu ra
 ADAS_SFX/
 │
-├── 01_distance_warning.wav
-├── 02_cut_in_warning.wav
-├── 03_lane_departure.wav
-└── 04_overspeed_warning.wav
+├── V1_01_distance_warning.wav
+├── V1_02_cut_in_warning.wav
+├── V1_03_lane_departure.wav
+└── V1_04_overspeed_warning.wav
 
 
 Thông số âm thanh:	
@@ -33,6 +33,8 @@ cd path_to_this_folder/assets/sounds
 python3 -m venv .
 source bin/activate
 python3 -m pip install numpy scipy soundfile
-python3 ADAS_Sound_Pack_V2.py
+python3 V2_ADAS_Sound_Pack.py
+
+python3 V3_ADAS_Sound_Pack.py
 
 

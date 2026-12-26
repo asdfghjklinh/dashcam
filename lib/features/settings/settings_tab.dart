@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../dashcam/dashcam_controller.dart';
 import '../../dashcam/set_sys.dart';
+import 'compute_tune_row.dart';
+import 'speed_alert_row.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({
@@ -126,6 +128,7 @@ class SettingsTab extends StatelessWidget {
             value: s.roadType,
             values: RoadType.values,
             apply: (s, v) => s.copyWith(roadType: v)),
+        SpeedAlertRow(setSys: setSys, orientation: orientation),
       ],
     );
   }
@@ -170,6 +173,7 @@ class SettingsTab extends StatelessWidget {
             read: (s) => s.performanceMode,
             values: PerformanceMode.values,
             apply: (s, v) => s.copyWith(performanceMode: v)),
+        if (s.aiDetectLane != DetectLevel.turnOff) ComputeTuneRow(dashcam: dashcam),
         _picker(context,
             titleKey: 'rec.speedUnit',
             value: s.speedUnit,

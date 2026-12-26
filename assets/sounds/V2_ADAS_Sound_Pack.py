@@ -10,7 +10,7 @@ import os
 # =====================================================
 
 SR = 48000
-OUT = "ADAS_Sound_Pack_V2"
+OUT = "."
 
 os.makedirs(OUT, exist_ok=True)
 
@@ -338,16 +338,16 @@ def create_speed_alert():
 # =====================================================
 
 sound_pack = {
-    "01_Distance_Deep_Pulse.wav":
+    "V2_01_Distance_Deep_Pulse.wav":
         create_distance_alert(),
 
-    "02_CutIn_Crystal_Sweep.wav":
+    "V2_02_CutIn_Crystal_Sweep.wav":
         create_cut_in_alert(),
 
-    "03_Lane_Dual_Harmonic.wav":
+    "V2_03_Lane_Dual_Harmonic.wav":
         create_lane_alert(),
 
-    "04_Speed_Soft_Pulse.wav":
+    "V2_04_Speed_Soft_Pulse.wav":
         create_speed_alert()
 }
 

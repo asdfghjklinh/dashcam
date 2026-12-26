@@ -9,7 +9,7 @@ import os
 # ==========================================
 
 SAMPLE_RATE = 48000
-OUTPUT_DIR = "ADAS_Sound_Pack_V1" 
+OUTPUT_DIR = "." 
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
@@ -214,16 +214,16 @@ def create_overspeed_warning():
 # ==========================================
 
 sounds = {
-    "01_distance_warning.wav":
+    "V1_01_distance_warning.wav":
         create_distance_warning(),
 
-    "02_cut_in_warning.wav":
+    "V1_02_cut_in_warning.wav":
         create_cut_in_warning(),
 
-    "03_lane_departure.wav":
+    "V1_03_lane_departure.wav":
         create_lane_warning(),
 
-    "04_overspeed_warning.wav":
+    "V1_04_overspeed_warning.wav":
         create_overspeed_warning()
 }
 

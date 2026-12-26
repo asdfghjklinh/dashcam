@@ -28,6 +28,34 @@ enum VideoResolution implements WireEnum {
   final String wire;
 }
 
+/// A speed the user typed, remembered with its unit so that switching
+/// units and back does not drift.
+@immutable
+class SpeedLimit {
+  const SpeedLimit(this.value, this.unit);
+
+  static SpeedLimit? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final value = raw['value'];
+    if (value is! int) return null;
+    return SpeedLimit(value, enumFromWire(SpeedUnit.values, raw['unit'], SpeedUnit.kmh));
+  }
+
+  static const _kmPerMile = 1.609344;
+
+  final int value;
+  final SpeedUnit unit;
+
+  /// In [target], rounded to 5 when converted (120 km/h -> 75 mph).
+  int inUnit(SpeedUnit target) {
+    if (target == unit) return value;
+    final converted = unit == SpeedUnit.kmh ? value / _kmPerMile : value * _kmPerMile;
+    return (converted / 5).round() * 5;
+  }
+
+  Map<String, Object?> toJson() => {'value': value, 'unit': unit.wire};
+}
+
 /// Everything native code needs. JSON keys are the channel contract.
 @immutable
 class SetSys {
@@ -38,7 +66,11 @@ class SetSys {
     this.aiDetectLane = DetectLevel.medium,
     this.showLaneBounding = true,
     this.soundDistanceAlert = true,
-    this.roadType = RoadType.street,
+    this.roadType = RoadType.highway,
+    this.speedAlert = false,
+    this.customMaxHighway,
+    this.customMaxStreet,
+    this.customMinHighway,
     this.resolution = VideoResolution.p720,
     this.performanceMode = PerformanceMode.normal,
     this.speedUnit = SpeedUnit.kmh,
@@ -62,6 +94,10 @@ class SetSys {
       showLaneBounding: boolFromJson(json['showLaneBounding'], d.showLaneBounding),
       soundDistanceAlert: boolFromJson(json['soundDistanceAlert'], d.soundDistanceAlert),
       roadType: enumFromWire(RoadType.values, json['roadType'], d.roadType),
+      speedAlert: boolFromJson(json['speedAlert'], d.speedAlert),
+      customMaxHighway: SpeedLimit.fromJson(json['customMaxHighway']),
+      customMaxStreet: SpeedLimit.fromJson(json['customMaxStreet']),
+      customMinHighway: SpeedLimit.fromJson(json['customMinHighway']),
       resolution: enumFromWire(VideoResolution.values, json['resolution'], d.resolution),
       performanceMode:
           enumFromWire(PerformanceMode.values, json['performanceMode'], d.performanceMode),
@@ -83,6 +119,40 @@ class SetSys {
   final bool showLaneBounding;
   final bool soundDistanceAlert;
   final RoadType roadType;
+
+  // Speed alert. A null custom limit means "use the default".
+  final bool speedAlert;
+  final SpeedLimit? customMaxHighway;
+  final SpeedLimit? customMaxStreet;
+  final SpeedLimit? customMinHighway;
+
+  bool get isHighway => roadType == RoadType.highway;
+
+  /// Limits in [speedUnit] for the current road type; native gets these.
+  int get speedMax =>
+      (isHighway ? customMaxHighway : customMaxStreet)?.inUnit(speedUnit) ??
+      _pick(isHighway ? 120 : 80, isHighway ? 75 : 50);
+
+  /// 0 (streets) tells native not to raise the minimum speed alert.
+  int get speedMin => isHighway
+      ? customMinHighway?.inUnit(speedUnit) ?? _pick(80, 50)
+      : 0;
+
+  int _pick(int kmh, int mph) => speedUnit == SpeedUnit.kmh ? kmh : mph;
+
+  /// Stores a maximum for the current road type; null restores the default.
+  SetSys withSpeedMax(int? value) {
+    final limit = value == null ? null : SpeedLimit(value, speedUnit);
+    return isHighway
+        ? copyWith(customMaxHighway: () => limit)
+        : copyWith(customMaxStreet: () => limit);
+  }
+
+  /// Only highways have a minimum.
+  SetSys withSpeedMin(int? value) => !isHighway
+      ? this
+      : copyWith(
+          customMinHighway: () => value == null ? null : SpeedLimit(value, speedUnit));
 
   // Recording
   final VideoResolution resolution;
@@ -106,6 +176,13 @@ class SetSys {
         'showLaneBounding': showLaneBounding,
         'soundDistanceAlert': soundDistanceAlert,
         'roadType': roadType.wire,
+        'speedAlert': speedAlert,
+        'speedMax': speedMax,
+        'speedMin': speedMin,
+        // Stored for Dart; native ignores them.
+        'customMaxHighway': customMaxHighway?.toJson(),
+        'customMaxStreet': customMaxStreet?.toJson(),
+        'customMinHighway': customMinHighway?.toJson(),
         'resolution': resolution.wire,
         'performanceMode': performanceMode.wire,
         'speedUnit': speedUnit.wire,
@@ -125,6 +202,10 @@ class SetSys {
     bool? showLaneBounding,
     bool? soundDistanceAlert,
     RoadType? roadType,
+    bool? speedAlert,
+    SpeedLimit? Function()? customMaxHighway,
+    SpeedLimit? Function()? customMaxStreet,
+    SpeedLimit? Function()? customMinHighway,
     VideoResolution? resolution,
     PerformanceMode? performanceMode,
     SpeedUnit? speedUnit,
@@ -142,6 +223,12 @@ class SetSys {
         showLaneBounding: showLaneBounding ?? this.showLaneBounding,
         soundDistanceAlert: soundDistanceAlert ?? this.soundDistanceAlert,
         roadType: roadType ?? this.roadType,
+        speedAlert: speedAlert ?? this.speedAlert,
+        customMaxHighway:
+            customMaxHighway != null ? customMaxHighway() : this.customMaxHighway,
+        customMaxStreet: customMaxStreet != null ? customMaxStreet() : this.customMaxStreet,
+        customMinHighway:
+            customMinHighway != null ? customMinHighway() : this.customMinHighway,
         resolution: resolution ?? this.resolution,
         performanceMode: performanceMode ?? this.performanceMode,
         speedUnit: speedUnit ?? this.speedUnit,

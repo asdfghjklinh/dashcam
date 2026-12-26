@@ -1,5 +1,6 @@
 import 'package:app_kit/app_kit.dart';
 import 'package:flutter/widgets.dart';
+import 'package:z_debug/debug_provider.dart';
 
 import 'app.dart';
 import 'dashcam/alert_player.dart';
@@ -12,6 +13,7 @@ import 'media/media_reader.dart';
 import 'media/video_library.dart';
 
 Future<void> main() async {
+  zLog('---------> Main đã chạy');
   WidgetsFlutterBinding.ensureInitialized();
   await OrientationController.lockInterfaceToPortrait();
 

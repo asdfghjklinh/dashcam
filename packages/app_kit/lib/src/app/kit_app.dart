@@ -12,12 +12,16 @@ class KitApp extends StatelessWidget {
     required this.setApp,
     required this.strings,
     required this.home,
+    this.overlay,
   });
 
   final String title;
   final SettingsController<SetApp> setApp;
   final StringTables strings;
   final Widget home;
+
+  /// Drawn above every page, dialog and full-screen route.
+  final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +38,12 @@ class KitApp extends StatelessWidget {
           ...GlobalCupertinoLocalizations.delegates,
         ],
         home: home,
+        builder: overlay == null
+            ? null
+            : (context, child) => Stack(
+                  fit: StackFit.expand,
+                  children: [child!, overlay!],
+                ),
       ),
     );
   }

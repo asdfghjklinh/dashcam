@@ -7,6 +7,7 @@ import 'features/gallery/gallery_tab.dart';
 import 'features/home/home_tab.dart';
 import 'features/premium/premium_tab.dart';
 import 'features/settings/settings_tab.dart';
+import 'features/speed/speed_alert_overlay.dart';
 import 'media/gallery_prefs.dart';
 import 'media/video_library.dart';
 import 'strings.dart';
@@ -37,6 +38,7 @@ class DashcamApp extends StatelessWidget {
         title: 'Dashcam',
         setApp: setApp,
         strings: appStrings,
+        overlay: SpeedAlertOverlay(alert: dashcam.speedAlert, orientation: orientation),
         home: _DashcamRoot(app: this),
       );
 }

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'alert_player.dart';
 import 'camera_bridge.dart';
+import 'compute_choice.dart';
 import 'recording_store.dart';
 import 'set_sys.dart';
 
@@ -18,7 +19,9 @@ class DashcamController extends ChangeNotifier {
     required this.recordings,
     required this.setApp,
     required this.setSys,
-  }) {
+    Future<bool> Function() hasComputeChoice = hasSavedComputeChoice,
+  }) : _hasComputeChoice = hasComputeChoice {
+    refreshComputeChoice();
     _events = bridge.events.listen(_onEvent);
     setSys.addListener(_syncSettings);
     setApp.addListener(_syncSettings);
@@ -48,6 +51,21 @@ class DashcamController extends ChangeNotifier {
 
   /// Latest lane detection state, for any widget that wants to show it.
   final ValueNotifier<LaneStatus?> laneStatus = ValueNotifier(null);
+
+  /// The speed alert to show right now, or null.
+  final ValueNotifier<SpeedAlert?> speedAlert = ValueNotifier(null);
+
+  /// Progress of the current or last compute measurement in this session.
+  final ValueNotifier<ComputeTuneProgress?> computeTune = ValueNotifier(null);
+
+  /// True once native has picked and saved a compute unit.
+  bool computeTuned = false;
+
+  final Future<bool> Function() _hasComputeChoice;
+  Timer? _speedAlertTimer;
+
+  /// How long the red text stays after the latest event.
+  static const speedAlertDuration = Duration(seconds: 4);
 
   late final StreamSubscription<CameraEvent> _events;
   final Stopwatch _stopwatch = Stopwatch();
@@ -92,6 +110,10 @@ class DashcamController extends ChangeNotifier {
   }
 
   void _syncSettings() {
+    if (!setSys.value.speedAlert) {
+      _speedAlertTimer?.cancel();
+      speedAlert.value = null;
+    }
     _enqueue(() async {
       if (status != DashcamStatus.ready) return; // initializeCam() sends everything
       final settings = _settingsPayload();
@@ -167,6 +189,51 @@ class DashcamController extends ChangeNotifier {
   Future<void> _saveRecordAudio(bool value) =>
       setSys.update((s) => s.copyWith(recordAudio: value));
 
+  Future<void> refreshComputeChoice() async {
+    try {
+      final saved = await _hasComputeChoice();
+      if (saved == computeTuned) return;
+      computeTuned = saved;
+      notifyListeners();
+    } catch (error, stack) {
+      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
+    }
+  }
+
+  bool get isTuningCompute => computeTune.value?.state == ComputeTuneState.running;
+
+  // Not queued behind other native calls: cancel must never wait for start.
+  Future<void> startComputeTune() async {
+    if (isTuningCompute) return;
+    computeTune.value = const ComputeTuneProgress(state: ComputeTuneState.running);
+    try {
+      await bridge.startComputeTune();
+    } on DashcamException catch (e) {
+      computeTune.value = ComputeTuneProgress(
+          state: ComputeTuneState.failed, reason: e.detail ?? e.code.wire);
+    }
+  }
+
+  /// Native answers with an "aborted" progress event.
+  Future<void> cancelComputeTune() async {
+    try {
+      await bridge.cancelComputeTune();
+    } on DashcamException catch (e) {
+      error = e.code;
+      notifyListeners();
+    }
+  }
+
+  void _showSpeedAlert(SpeedAlert alert) {
+    if (!setSys.value.speedAlert) return; // switched off while in flight
+    speedAlert.value = alert;
+    _speedAlertTimer?.cancel();
+    _speedAlertTimer = Timer(speedAlertDuration, () => speedAlert.value = null);
+    if (alert.soundAlert) {
+      alerts.play(alert.kind == SpeedAlertKind.max ? AlertReason.speedMax : AlertReason.speedMin);
+    }
+  }
+
   void _setRecording(bool value) {
     if (isRecording == value) return;
     isRecording = value;
@@ -190,6 +257,14 @@ class DashcamController extends ChangeNotifier {
     switch (event) {
       case SafetyAlert(:final reason):
         alerts.play(reason);
+      case SpeedAlert():
+        _showSpeedAlert(event);
+      case ComputeTuneProgress():
+        computeTune.value = event;
+        if (event.state == ComputeTuneState.done && !computeTuned) {
+          computeTuned = true;
+          notifyListeners();
+        }
       case LaneStatus():
         laneStatus.value = event;
       case PreviewChanged(preview: final next):
@@ -215,6 +290,9 @@ class DashcamController extends ChangeNotifier {
     setSys.removeListener(_syncSettings);
     setApp.removeListener(_syncSettings);
     _ticker?.cancel();
+    _speedAlertTimer?.cancel();
+    speedAlert.dispose();
+    computeTune.dispose();
     _events.cancel();
     bridge.dispose();
     elapsed.dispose();

@@ -41,6 +41,13 @@ void main() {
     expect((await next as ViewOrientationChanged).orientation.name, 'landscapeLeft');
   });
 
+  test('speed alert payload from iOS', () {
+    final alert = SpeedAlert.fromMap(
+        {'type': 'min', 'speed': 40.0, 'limit': 50.0, 'unit': 'mph', 'soundAlert': true})!;
+    expect(alert.kind, SpeedAlertKind.min);
+    expect('${alert.speed} / ${alert.limit} ${alert.unit}', '40 / 50 mph');
+  });
+
   test('safety alert payload from iOS', () {
     final alert = SafetyAlert.fromMap(
         {'distance': 12, 'unit': 'm', 'reason': 'ttc', 'laneConfidence': 80});

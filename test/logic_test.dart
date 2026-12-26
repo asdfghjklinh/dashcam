@@ -7,6 +7,26 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('speed limit defaults follow road type and unit', () {
+    const highway = SetSys();
+    expect(highway.roadType, RoadType.highway);
+    expect([highway.speedMax, highway.speedMin], [120, 80]);
+    final mph = highway.copyWith(speedUnit: SpeedUnit.mph);
+    expect([mph.speedMax, mph.speedMin], [75, 50]);
+    final street = highway.copyWith(roadType: RoadType.street);
+    expect([street.speedMax, street.speedMin], [80, 0]);
+  });
+
+  test('custom speed limits convert without drifting', () {
+    final s = const SetSys().withSpeedMax(100);
+    final mph = s.copyWith(speedUnit: SpeedUnit.mph);
+    expect(mph.speedMax, 60);
+    expect(mph.copyWith(speedUnit: SpeedUnit.kmh).speedMax, 100);
+    expect(s.copyWith(roadType: RoadType.street).speedMax, 80);
+    expect(SetSys.fromJson(s.toJson()).speedMax, 100);
+    expect(s.withSpeedMax(null).speedMax, 120);
+  });
+
   test('SetSys survives a JSON round trip', () {
     const original = SetSys(
       resolution: VideoResolution.k4,

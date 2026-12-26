@@ -1,47 +1,15 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
-import '../l10n/l10n.dart';
 import '../orientation/view_orientation.dart';
 import '../settings/wire_enum.dart';
 import '../shell/content_navigator.dart';
+import 'form_rows.dart';
 import 'option_sheet.dart';
+import 'page_row.dart';
 import 'popup_menu.dart';
 import 'settings_footer.dart';
 import 'settings_section.dart';
-
-Color _gray(BuildContext context) =>
-    CupertinoDynamicColor.resolve(CupertinoColors.secondaryLabel, context);
-
-/// Name on the left; gray value then icon on the far right.
-class _ValueLine extends StatelessWidget {
-  const _ValueLine({required this.title, required this.value, required this.icon});
-
-  final String title;
-  final String value;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            Expanded(child: Text(title, maxLines: 3)),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.42),
-              child: Text(
-                value,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: TextStyle(color: _gray(context)),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Icon(icon, size: 16, color: _gray(context)),
-          ],
-        ),
-      );
-}
+import 'value_line.dart';
 
 class SwitchRow extends StatelessWidget {
   const SwitchRow({
@@ -129,11 +97,11 @@ class ChoiceRow<T extends WireEnum> extends _SelectRow<T> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, maxLines: 3),
-                Text(labelOf(value), style: TextStyle(fontSize: 13, color: _gray(context))),
+                Text(labelOf(value), style: TextStyle(fontSize: 13, color: secondaryColor(context))),
               ],
             ),
           ),
-          Icon(CupertinoIcons.chevron_right, size: 16, color: _gray(context)),
+          Icon(CupertinoIcons.chevron_right, size: 16, color: secondaryColor(context)),
         ],
       );
 
@@ -167,7 +135,7 @@ class PickerRow<T extends WireEnum> extends _SelectRow<T> {
   final ValueNotifier<ViewOrientation> orientation;
 
   @override
-  Widget buildContent(BuildContext context) => _ValueLine(
+  Widget buildContent(BuildContext context) => ValueLine(
         title: title,
         value: labelOf(value),
         icon: CupertinoIcons.chevron_up_chevron_down,
@@ -214,109 +182,44 @@ class NavigationLinkRow<T extends WireEnum> extends _SelectRow<T> {
   final bool popOnSelect;
 
   @override
-  Widget buildContent(BuildContext context) => _ValueLine(
+  Widget buildContent(BuildContext context) => ValueLine(
         title: title,
         value: labelOf(value),
         icon: CupertinoIcons.chevron_right,
       );
 
+  /// The options page is a [ContentPage] like any other.
   @override
   void handleTap(BuildContext context) {
-    pushContentPage<void>(context, (_) => _OptionsPage<T>(row: this));
-  }
-}
-
-class _OptionsPage<T extends WireEnum> extends StatelessWidget {
-  const _OptionsPage({required this.row});
-
-  final NavigationLinkRow<T> row;
-
-  /// Left edge of the option labels; the page title lines up with it.
-  static const _labelInset = kSectionMargin + kRowPadding + kCheckmarkWidth;
-
-  void _select(BuildContext context, T option) {
-    row.onChanged(option);
-    if (row.popOnSelect) Navigator.of(context).pop();
+    pushContentPage<void>(
+      context,
+      (_) => ContentPage(title: title, listenable: listenable, children: _page),
+    );
   }
 
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _header(context),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: row.listenable,
-              builder: (context, _) {
-                final selected = row.read();
-                final enabled = row.isEnabled?.call() ?? true;
-                return ListView(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  children: [
-                    Opacity(
-                      opacity: enabled ? 1 : 0.4,
-                      child: SettingsSection(
-                        topGap: 4,
-                        separatorIndent: kRowPadding + kCheckmarkWidth,
-                        children: [
-                          for (final option in row.values)
-                            OptionRow(
-                              label: row.labelOf(option),
-                              selected: option == selected,
-                              onTap: enabled ? () => _select(context, option) : null,
-                            ),
-                        ],
-                      ),
-                    ),
-                    ...?row.footer?.call(selected),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      );
-
-  /// Back button above the checkmark column, title above the labels.
-  Widget _header(BuildContext context) => SizedBox(
-        height: 52,
-        child: Row(
+  List<Widget> _page(BuildContext context) {
+    final selected = read();
+    final enabled = isEnabled?.call() ?? true;
+    return [
+      Dimmed(
+        enabled: enabled,
+        child: SettingsSection(
+          topGap: 4,
+          separatorIndent: kRowPadding + kCheckmarkWidth,
           children: [
-            Semantics(
-              button: true,
-              label: context.tr('common.back'),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).maybePop(),
-                child: SizedBox(
-                  width: _labelInset,
-                  height: 52,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: kSectionMargin + kRowPadding),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Icon(
-                        CupertinoIcons.chevron_left,
-                        size: 22,
-                        color: CupertinoTheme.of(context).primaryColor,
-                      ),
-                    ),
-                  ),
-                ),
+            for (final option in values)
+              OptionRow(
+                label: labelOf(option),
+                selected: option == selected,
+                onTap: () {
+                  onChanged(option);
+                  if (popOnSelect) Navigator.of(context).pop();
+                },
               ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: kSectionMargin),
-                child: Text(
-                  row.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
-                ),
-              ),
-            ),
           ],
         ),
-      );
+      ),
+      ...?footer?.call(selected),
+    ];
+  }
 }

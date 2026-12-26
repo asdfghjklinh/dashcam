@@ -38,23 +38,23 @@ dependencies:
   z_debug:
     path: ./z_debug
   # 1. Định vị GPS & Vận tốc real-time
-  geolocator: ^14.0.3
+#  geolocator: ^14.0.3
   # 2. Quản lý Quyền (Camera, Location, Storage)
-  permission_handler: ^13.0.1
+#  permission_handler: ^13.0.1
   # 3. Phát Âm thanh Cảnh báo (Còi báo động ADAS khi khoảng cách quá gần)
   audioplayers: ^6.8.1
   # 4. Quản lý Đường dẫn Lưu trữ File MP4
   path_provider: ^2.1.6
   # 5. Quản lý Trạng thái & Cấu hình App
-  provider: ^6.1.5+1
+#  provider: ^6.1.5+1
   shared_preferences: ^2.5.5
   # 6. Format Ngày giờ & Tiện ích
-  intl: ^0.20.3
+#  intl: ^0.20.3
   # 7. Mở xem trực tiếp Video MP4 đã quay trong app
   video_player: ^2.14.0
   # 8. Đọc hướng xoay (orientation) thực tế của thiết bị ở mức hệ điều hành (native)
-  native_device_orientation: ^2.1.3
-  sensors_plus: ^7.1.0
+#  native_device_orientation: ^2.1.3
+#  sensors_plus: ^7.1.0
   # 9. Tạo Thumbnail tĩnh cho video đã quay
   fc_native_video_thumbnail: ^3.0.1
   # 10. Thư viện chia sẻ file (Share sheet)

@@ -21,6 +21,7 @@ const StringTables kitStrings = {
     'opt.auto': 'Automatic',
     'common.cancel': 'Cancel',
     'common.back': 'Back',
+    'common.done': 'Done',
   },
   'vi': {
     'general.title': 'Cài đặt chung',
@@ -37,6 +38,7 @@ const StringTables kitStrings = {
     'opt.auto': 'Tự động',
     'common.cancel': 'Huỷ',
     'common.back': 'Quay lại',
+    'common.done': 'Xong',
   },
 };
 

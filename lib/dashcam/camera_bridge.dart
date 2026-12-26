@@ -16,6 +16,8 @@ abstract final class DashcamContract {
   static const getMicrophonePermission = 'getMicrophonePermission';
   static const requestMicrophonePermission = 'requestMicrophonePermission';
   static const openAppSettings = 'openAppSettings';
+  static const startComputeTune = 'startComputeTune';
+  static const cancelComputeTune = 'cancelComputeTune';
 
   // native -> Dart
   static const onSafetyAlert = 'onSafetyAlert';
@@ -24,6 +26,8 @@ abstract final class DashcamContract {
   static const onRecordingStateChanged = 'onRecordingStateChanged';
   static const onError = 'onError';
   static const onViewOrientationChanged = 'onViewOrientationChanged';
+  static const onSpeedAlert = 'onSpeedAlert';
+  static const onComputeTuneProgress = 'onComputeTuneProgress';
 }
 
 enum DashcamErrorCode {
@@ -110,7 +114,7 @@ sealed class CameraEvent {
   const CameraEvent();
 }
 
-enum AlertReason { distance, ttc, unknown }
+enum AlertReason { distance, ttc, speedMax, speedMin, unknown }
 
 /// A vehicle in the same lane is too close. Native already applies the
 /// user's soundDistanceAlert setting before sending this.
@@ -133,6 +137,85 @@ final class SafetyAlert extends CameraEvent {
   final double? distance;
   final String unit;
   final int? laneConfidence;
+}
+
+enum SpeedAlertKind { max, min }
+
+/// Too fast or too slow. Speeds are already in the unit the user chose.
+final class SpeedAlert extends CameraEvent {
+  const SpeedAlert({
+    required this.kind,
+    required this.speed,
+    required this.limit,
+    required this.unit,
+    required this.soundAlert,
+  });
+
+  static SpeedAlert? fromMap(Map<Object?, Object?> map) {
+    final kind = SpeedAlertKind.values.asNameMap()[map['type']];
+    final speed = map['speed'];
+    final limit = map['limit'];
+    if (kind == null || speed is! num || limit is! num) return null;
+    return SpeedAlert(
+      kind: kind,
+      speed: speed.round(),
+      limit: limit.round(),
+      unit: map['unit'] == 'mph' ? 'mph' : 'km/h',
+      soundAlert: map['soundAlert'] == true,
+    );
+  }
+
+  final SpeedAlertKind kind;
+  final int speed;
+  final int limit;
+
+  /// Ready to display: "km/h" or "mph".
+  final String unit;
+  final bool soundAlert;
+}
+
+enum ComputeTuneState { running, done, aborted, failed }
+
+/// One measured compute unit combination.
+typedef ComputeResult = ({String choice, double? medianMs, double? cpuMs});
+
+final class ComputeTuneProgress extends CameraEvent {
+  const ComputeTuneProgress({
+    required this.state,
+    this.percent = 0,
+    this.choice,
+    this.results = const [],
+    this.reason,
+  });
+
+  static ComputeTuneProgress? fromMap(Map<Object?, Object?> map) {
+    final state = ComputeTuneState.values.asNameMap()[map['state']];
+    if (state == null) return null;
+    final results = map['results'];
+    return ComputeTuneProgress(
+      state: state,
+      percent: ((map['percent'] as num?)?.round() ?? 0).clamp(0, 100),
+      choice: map['choice']?.toString(),
+      results: [
+        if (results is List)
+          for (final r in results.whereType<Map<Object?, Object?>>())
+            (
+              choice: '${r['choice']}',
+              medianMs: (r['medianMs'] as num?)?.toDouble(),
+              cpuMs: (r['cpuMs'] as num?)?.toDouble(),
+            ),
+      ],
+      reason: map['reason']?.toString(),
+    );
+  }
+
+  final ComputeTuneState state;
+  final int percent;
+
+  /// Being measured while running; the selected one when done.
+  final String? choice;
+  final List<ComputeResult> results;
+  final String? reason;
 }
 
 final class LaneStatus extends CameraEvent {
@@ -202,6 +285,10 @@ abstract interface class CameraBridge {
   Future<MicrophonePermission> microphonePermission();
   Future<MicrophonePermission> requestMicrophonePermission();
   Future<void> openAppSettings();
+
+  /// Progress arrives as [ComputeTuneProgress] events.
+  Future<void> startComputeTune();
+  Future<void> cancelComputeTune();
 }
 
 class MethodChannelCameraBridge implements CameraBridge {
@@ -234,6 +321,12 @@ class MethodChannelCameraBridge implements CameraBridge {
 
   @override
   Future<void> openAppSettings() => _invoke(DashcamContract.openAppSettings);
+
+  @override
+  Future<void> startComputeTune() => _invoke(DashcamContract.startComputeTune);
+
+  @override
+  Future<void> cancelComputeTune() => _invoke(DashcamContract.cancelComputeTune);
 
   Future<MicrophonePermission> _permission(String method) async {
     final result = await _invoke(method);
@@ -307,6 +400,10 @@ class MethodChannelCameraBridge implements CameraBridge {
         )));
       case DashcamContract.onViewOrientationChanged:
         _addOrientation(map['orientation']);
+      case DashcamContract.onSpeedAlert:
+        if (SpeedAlert.fromMap(map) case final alert?) _events.add(alert);
+      case DashcamContract.onComputeTuneProgress:
+        if (ComputeTuneProgress.fromMap(map) case final progress?) _events.add(progress);
       // Unknown events are ignored so newer native code stays compatible.
     }
   }

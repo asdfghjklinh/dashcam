@@ -1,133 +1,64 @@
-# dashcam
-
-A new Flutter project.
-
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+# Dashcam – tầng Dart
 
 ```
-dashcam_app/
-├── assets/
-│   ├── models/
-│   └── sounds/
-├── android/
-│   └── app/
-│       └── src/
-│           └── main/
-│               ├── assets/
-│               │   └── efficientdet_lite0.tflite
-│               └── kotlin/com/app/dashcam/
-│                   ├── MainActivity.kt
-│                   ├── camera/
-│                   │   ├── CameraNativeManager.kt
-│                   │   └── MediaPipeDetector.kt
-│                   └── gpu/
-│                       ├── GpuVideoEncoder.kt
-│                       └── OpenGLRenderer.kt
-├── ios/
-│   └── Runner/
-│       ├── AppDelegate.swift
-│       ├── CameraNativeManager.swift
-│       ├── MetalVideoEncoder.swift
-│       ├── SceneDelegate.swift
-│       ├── TFLiteDetector.swift
-│       ├── TelemetryOverlayRenderer.swift
-│       └── efficientdet_lite0.tflite
-│
-
+packages/app_kit/        dùng lại cho app khác
+  settings/              SettingsController, SetApp, WireEnum
+  orientation/           cảm biến, OrientedBox, OrientedGlyph
+  shell/                 AppShell (appbar, content, tabbar)
+  widgets/               section, switch, choice, option sheet, cài đặt chung
+  l10n/, app/            ngôn ngữ, KitApp (theme + locale)
 lib/
-├── main.dart
-│
-├── core/                                   # Các tài nguyên chung cho toàn bộ app
-│   ├── constants/
-│   │   ├── app_colors.dart
-│   │   └── app_styles.dart
-│   ├── services/                           # Services độc lập, tương tác với SDK/Native
-│   │   ├── service_ad.dart                 # Ads SDK (Open App, Banner, Interstitial, Rewarded)
-│   │   ├── service_iap.dart                # In-App Purchase
-│   │   ├── service_audio.dart              # Audio alert cảnh báo khoảng cách
-│   │   └── service_orientation.dart        # Theo dõi hướng thiết bị qua Gyroscope/Accelerometer
-│   └── utils/
-│       ├── formatters.dart                 # Format thời gian, vận tốc, tọa độ
-│       └── orientation_helper.dart         # Tính toán góc xoay UI (0, 90, 180, 270 độ)
-│
-├── features/                               # Chia theo từng Feature chính của App
-│   ├── dashcam/                            # Feature chính: Camera, Preview, Record, Overlay
-│   │   ├── controllers/
-│   │   │   ├── controller_dashcam_native.dart  # Bridge gọi Native GPU (Record / Render)
-│   │   │   └── controller_orientation.dart     # Quản lý hướng máy & hướng video khi nhấn Record
-│   │   ├── providers/
-│   │   │   ├── provider_dashcam_ui.dart        # Trạng thái UI: thu nhỏ camera, toggle fullscreen
-│   │   │   └── provider_gps.dart               # Tọa độ, vận tốc real-time
-│   │   └── presentation/
-│   │       ├── screens/
-│   │       │   ├── screen_dashcam_home.dart    # Màn hình chính (Responsive Dọc & Ngang)
-│   │       │   ├── screen_main_tab.dart        # Bottom Tabbar (Home, Premium, Settings)
-│   │       │   └── screen_fullscreen.dart      # Fullscreen xem/quay (xử lý back button overlay)
-│   │       └── widgets/
-│   │           ├── widget_camera_preview.dart  # Native Video Stream Preview
-│   │           ├── widget_camera_controls.dart # Nút record, nút fullscreen (xoay icon theo hướng)
-│   │           └── widget_video_album_sheet.dart# Section Album (co giãn khi bấm mũi tên)
-│   │
-│   ├── gallery/                            # Feature: Xem lại danh sách & xem video
-│   │   └── presentation/
-│   │       ├── screens/
-│   │       │   ├── screen_video_gallery.dart
-│   │       │   └── screen_video_player.dart
-│   │       └── widgets/
-│   │           └── widget_video_item.dart
-│   │
-│   ├── ads/                                # Feature: Ads Management & Premium Status
-│   │   ├── providers/
-│   │   │   └── provider_ad.dart            # Quản lý hiển thị Ad dựa trên Premium Status
-│   │   └── presentation/
-│   │       └── widgets/
-│   │           ├── widget_banner_ad.dart   # Banner Ad tự thích ứng theo bố cục Dọc/Ngang
-│   │           └── widget_app_open_ad.dart
-│   │
-│   ├── premium/                            # Feature: Mua Premium (IAP)
-│   │   └── presentation/
-│   │       └── screens/
-│   │           └── screen_premium.dart
-│   │
-│   └── settings/                           # Feature: Cài đặt app
-│       ├── providers/
-│       │   └── provider_settings.dart      # Cấu hình độ phân giải, định dạng lưu...
-│       └── presentation/
-│           └── screens/
-│               └── screen_settings.dart
-│
-└── widgets/                                # UI Components chung tái sử dụng toàn app
-    ├── widget_main_tab.dart                # Bottom/Side Navigation Bar (chuyển dạng dọc/ngang)
-    └── widget_responsive_layout.dart       # Wrapper kiểm tra Orientation để render UI phù hợp
+  dashcam/               SetSys, CameraBridge, DashcamController, AlertPlayer
+  media/                 thư viện video, ảnh thu nhỏ, cài đặt Thư viện
+  features/              home, gallery (lưới + trình xem), premium, settings
 ```
 
+## Cài đặt
 
-### - Tầng Native Android (Kotlin):
-* `MediaPipeDetector.kt`: Chạy mô hình `efficientdet_lite0.tflite` ở luồng Async để trả về Bounding Box $(x, y, w, h)$.
-* `OpenGLRenderer.kt`: Vẽ hình ảnh Camera + đè các khung Bounding Box + khoảng cách + thông số GPS/Vận tốc trực tiếp lên GPU Texture.
-* `GpuVideoEncoder.kt`: Nhận Texture từ OpenGL và đẩy vào `MediaCodec` nén thẳng thành `.mp4`.
-* `CameraNativeManager.kt`: Quản lý lifecycle CameraX và cầu nối `MethodChannel` gửi `TextureID` lên Flutter.
+Cần Flutter 3.47+ (gói `cupertino_ui`).
 
-### - Tầng Native iOS (Swift):
-* `CoreMLVisionDetector.swift`: Gọi Apple Neural Engine (ANE) xử lý nhận diện vật thể bằng `Vision` + `CoreML`.
-* `MetalVideoEncoder.swift`: Dùng Metal/CoreImage vẽ Overlay và nén bằng `AVAssetWriter`.
-* `CameraNativeManager.swift`: Quản lý `AVCaptureSession` và tương tác với Flutter.
+1. Sao lưu dự án, chép `lib/`, `packages/`, `assets/`, `test/` và `pubspec.yaml` vào.
+   Gộp các dependency cũ còn cần vào `pubspec.yaml`.
+2. `flutter pub get && flutter analyze && flutter test`
+3. Chép file âm thanh vào `assets/sounds/`.
 
-### - Tầng Flutter (Dart):
-* `dashcam_native_controller.dart`: Gọi lệnh `initialize`, `startRecording`, `stopRecording` xuống Native.
-* `camera_preview_screen.dart`: Chứa `Texture(textureId: id)` nhận luồng xem trực tiếp từ GPU Native và nút bấm Start/Stop.
-* `gps_provider.dart`: Cung cấp vận tốc, tọa độ real-time để gửi xuống Native Renderer.
+## iOS – `ios/Runner/Info.plist`
 
+```xml
+<key>UISupportedInterfaceOrientations</key>
+<array><string>UIInterfaceOrientationPortrait</string></array>
+<key>UISupportedInterfaceOrientations~ipad</key>
+<array><string>UIInterfaceOrientationPortrait</string></array>
+<key>UIRequiresFullScreen</key><true/>
+<key>NSMotionUsageDescription</key>
+<string>Dùng cảm biến để xoay nội dung theo hướng cầm máy.</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>Ghi âm cùng video.</string>
+<key>NSCameraUsageDescription</key>
+<string>Quay video hành trình.</string>
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>Hiển thị tốc độ trên video.</string>
+<key>CFBundleLocalizations</key>
+<array><string>en</string><string>vi</string></array>
+```
 
+## iOS – code native
+
+Chép các file trong `ios_native/Runner/` đè vào `ios/Runner/`. File mới so với dự án cũ
+phải được thêm vào target Runner bằng Xcode (Add Files to "Runner").
+
+Thư viện làm hoàn toàn ở Dart, không cần code native riêng. Ảnh thu nhỏ tạo bằng
+`fc_native_video_thumbnail`, lưu ở `Documents/Recordings/.thumbnails/`; thời lượng và âm thanh
+đọc từ header MP4. Phát video dùng `video_player`, chia sẻ dùng `share_plus`.
+
+## Android – `AndroidManifest.xml`
+
+Trên `<activity>`: `android:screenOrientation="portrait"`.
+Từ Android 16, màn hình lớn (tablet, màn hình gập mở) có thể bỏ qua khoá hướng; cần kiểm thử riêng.
+
+Android cần thêm quyền `CAMERA` và `RECORD_AUDIO`.
+
+## Tinh chỉnh
+
+- Chiều cao thanh: `AppShell(navBarOffset: 8, tabBarOffset: 6)`
+- Vị trí đồng hồ / nút quay: `HomeTab(timerTopOffset: 48, recordBottomOffset: 24)`

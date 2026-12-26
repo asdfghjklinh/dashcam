@@ -1,5 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:z_debug/debug_provider.dart';
 
 import 'camera_bridge.dart';
 
@@ -12,8 +13,10 @@ class AssetAlertPlayer implements AlertPlayer {
   AssetAlertPlayer({this.cooldown = const Duration(seconds: 2)});
 
   static const _sounds = {
-    AlertReason.distance: 'sounds/alert_distance.wav',
-    AlertReason.ttc: 'sounds/alert_ttc.wav',
+    AlertReason.distance: 'sounds/V3_01_Distance_Warm_Urgent.wav',
+    AlertReason.ttc: 'sounds/V3_02_CutIn_Sharp_Dynamic.wav',
+    AlertReason.speedMax: 'sounds/V2_03_Lane_Dual_Harmonic.wav',
+    AlertReason.speedMin: 'sounds/V2_04_Speed_Soft_Pulse.wav',
   };
   static const _fallback = 'sounds/alert_default.wav';
 
@@ -55,7 +58,11 @@ class AssetAlertPlayer implements AlertPlayer {
     try {
       final player = await _ensurePlayer();
       await player.stop();
-      await player.play(AssetSource(_sounds[reason] ?? _fallback));
+      try {
+        await player.play(AssetSource(_sounds[reason] ?? _fallback));
+      } catch (_) {
+        await player.play(AssetSource(_fallback)); // sound file not added
+      }
     } catch (error, stack) {
       FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
     }
