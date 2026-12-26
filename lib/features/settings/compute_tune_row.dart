@@ -2,6 +2,7 @@ import 'package:app_kit/app_kit.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../dashcam/camera_bridge.dart';
+import '../../dashcam/compute_choice.dart';
 import '../../dashcam/dashcam_controller.dart';
 
 /// "Auto-select CPU/GPU  Done/Not set >" and its page.
@@ -28,7 +29,7 @@ class ComputeTuneRow extends StatelessWidget {
       SettingsSection(
         children: [
           ButtonRow(
-            title: context.tr('compute.start'),
+            title: context.tr(dashcam.computeTuned ? 'compute.rerun' : 'compute.start'),
             onPressed: running ? null : dashcam.startComputeTune,
           ),
           if (running)
@@ -37,6 +38,7 @@ class ComputeTuneRow extends StatelessWidget {
               color: CupertinoColors.systemRed,
               onPressed: dashcam.cancelComputeTune,
             ),
+          if (dashcam.savedCompute case final saved?) _SavedComputeRows(saved: saved),
         ],
       ),
       if (progress != null) ..._progress(context, progress),
@@ -96,6 +98,49 @@ class ComputeTuneRow extends StatelessWidget {
       ),
       if (p.reason case final reason?) FooterText(reason),
     ];
+  }
+}
+
+/// "OS version" row; tapping it reveals the saved compute unit.
+class _SavedComputeRows extends StatefulWidget {
+  const _SavedComputeRows({required this.saved});
+
+  final SavedCompute saved;
+
+  @override
+  State<_SavedComputeRows> createState() => _SavedComputeRowsState();
+}
+
+class _SavedComputeRowsState extends State<_SavedComputeRows> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final gray = CupertinoDynamicColor.resolve(CupertinoColors.secondaryLabel, context);
+
+    Widget line(String titleKey, String value, [IconData? icon]) => Row(
+          children: [
+            Expanded(child: Text(context.tr(titleKey))),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(value, textAlign: TextAlign.end, style: TextStyle(color: gray)),
+            ),
+            if (icon != null) ...[const SizedBox(width: 6), Icon(icon, size: 16, color: gray)],
+          ],
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SettingsRow(
+          onTap: () => setState(() => _open = !_open),
+          child: line('compute.os', widget.saved.os,
+              _open ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down),
+        ),
+        if (_open) SettingsRow(child: line('compute.choice', widget.saved.choice)),
+      ],
+    );
   }
 }
 

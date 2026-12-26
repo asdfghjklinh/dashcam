@@ -45,7 +45,8 @@ class ButtonRow extends StatelessWidget {
       );
 }
 
-/// Title, a number box and its unit. Tapping the box calls [onTap].
+/// Title, then - [number] + and the unit. The buttons call [onStep] with
+/// -1 or 1; tapping anywhere else calls [onTap].
 class NumberRow extends StatelessWidget {
   const NumberRow({
     super.key,
@@ -53,6 +54,7 @@ class NumberRow extends StatelessWidget {
     required this.value,
     required this.unit,
     required this.onTap,
+    required this.onStep,
     this.enabled = true,
   });
 
@@ -60,33 +62,55 @@ class NumberRow extends StatelessWidget {
   final int value;
   final String unit;
   final VoidCallback onTap;
+  final ValueChanged<int> onStep;
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) => Dimmed(
-        enabled: enabled,
-        child: SettingsRow(
-          onTap: onTap,
-          child: Row(
-            children: [
-              Expanded(child: Text(title, maxLines: 3)),
-              const SizedBox(width: 8),
-              Container(
-                width: 72,
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                decoration: BoxDecoration(
-                  color: CupertinoDynamicColor.resolve(CupertinoColors.tertiarySystemFill, context),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text('$value', textAlign: TextAlign.end),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                child: Text(unit, style: TextStyle(color: secondaryColor(context))),
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final fill = CupertinoDynamicColor.resolve(CupertinoColors.tertiarySystemFill, context);
+
+    Widget button(IconData icon, int delta) => Semantics(
+          label: delta > 0 ? '+1' : '-1',
+          child: CupertinoButton(
+            padding: EdgeInsets.zero,
+            minimumSize: const Size.square(32),
+            onPressed: () => onStep(delta),
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
+              child: Icon(icon, size: 16),
+            ),
           ),
+        );
+
+    return Dimmed(
+      enabled: enabled,
+      child: SettingsRow(
+        onTap: onTap,
+        child: Row(
+          children: [
+            Expanded(child: Text(title, maxLines: 3)),
+            const SizedBox(width: 8),
+            button(CupertinoIcons.minus, -1),
+            const SizedBox(width: 4),
+            Container(
+              width: 56,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8)),
+              child: Text('$value'),
+            ),
+            const SizedBox(width: 4),
+            button(CupertinoIcons.plus, 1),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 40,
+              child: Text(unit, style: TextStyle(color: secondaryColor(context))),
+            ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }

@@ -1,5 +1,7 @@
 import 'package:app_kit/app_kit.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:z_debug/debug_provider.dart';
+import 'package:z_debug/debug_screen.dart';
 
 import 'dashcam/dashcam_controller.dart';
 import 'dashcam/set_sys.dart';
@@ -11,9 +13,6 @@ import 'features/speed/speed_alert_overlay.dart';
 import 'media/gallery_prefs.dart';
 import 'media/video_library.dart';
 import 'strings.dart';
-
-import 'package:z_debug/debug_provider.dart';
-import 'package:z_debug/debug_screen.dart';
 
 class DashcamApp extends StatelessWidget {
   const DashcamApp({
@@ -43,7 +42,7 @@ class DashcamApp extends StatelessWidget {
       );
 }
 
-/// Owns the camera session lifecycle and declares the four tabs.
+/// Owns the camera session lifecycle and declares the tabs.
 class _DashcamRoot extends StatefulWidget {
   const _DashcamRoot({required this.app});
 

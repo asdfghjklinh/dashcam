@@ -7,6 +7,46 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('ADAS switches keep their models consistent', () {
+    final off = const SetSys()
+        .withDetectCar(DetectLevel.turnOff)
+        .withDetectLane(DetectLevel.turnOff);
+    expect(off.showCarBounding, isFalse);
+    expect(off.boundingLabel, BoundingLabel.turnOff);
+    expect(off.showLaneBounding, isFalse);
+
+    expect(off.withCarBounding(true).aiDetectCar, DetectLevel.veryLow);
+    expect(off.withBoundingLabel(BoundingLabel.showBoth).aiDetectCar, DetectLevel.veryLow);
+    expect(off.withLaneBounding(true).aiDetectLane, DetectLevel.veryLow);
+    expect(off.withDetectCar(DetectLevel.high).showCarBounding, isFalse);
+
+    final sound = off.withDistanceSound(true);
+    expect([sound.aiDetectCar, sound.aiDetectLane], [DetectLevel.veryLow, DetectLevel.veryLow]);
+    expect(sound.withDistanceSound(false).aiDetectCar, DetectLevel.veryLow);
+    expect(sound.withDetectCar(DetectLevel.turnOff).soundDistanceAlert, isFalse);
+    expect(sound.withDetectLane(DetectLevel.turnOff).soundDistanceAlert, isFalse);
+  });
+
+  test('minimum speed never exceeds the maximum', () {
+    final s = const SetSys().withSpeedMax(100);
+    expect(s.withSpeedMin(100).stepSpeedMin(1).speedMin, 100);
+    expect(s.withSpeedMin(100).stepSpeedMax(-1).speedMax, 100);
+    expect(s.withSpeedMin(150).speedMin, 100);
+  });
+
+  test('0 and a switched-off limit both mean no warning', () {
+    final onlyMin = const SetSys().withMaxAlert(false);
+    expect([onlyMin.speedMax, onlyMin.speedMin, onlyMin.speedAlert], [0, 80, true]);
+    expect(onlyMin.withMinAlert(false).speedAlert, isFalse);
+    expect(const SetSys().withSpeedMax(0).speedMin, 80);
+
+    final street = const SetSys().copyWith(roadType: RoadType.street);
+    expect([street.minAlertOn, street.speedMin], [false, 0]);
+    expect(street.withMinAlert(true).speedMin, 0);
+    final set = street.withMinAlert(true).withSpeedMin(30);
+    expect(SetSys.fromJson(set.toJson()).speedMin, 30);
+  });
+
   test('speed limit defaults follow road type and unit', () {
     const highway = SetSys();
     expect(highway.roadType, RoadType.highway);
@@ -15,6 +55,7 @@ void main() {
     expect([mph.speedMax, mph.speedMin], [75, 50]);
     final street = highway.copyWith(roadType: RoadType.street);
     expect([street.speedMax, street.speedMin], [80, 0]);
+    expect(street.speedAlert, isTrue);
   });
 
   test('custom speed limits convert without drifting', () {

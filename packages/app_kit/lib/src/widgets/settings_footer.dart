@@ -29,9 +29,12 @@ final class FooterText extends SettingsFooter {
 
 /// Full-width illustration, e.g. FooterImage(AssetImage('assets/help/lane.png')).
 final class FooterImage extends SettingsFooter {
-  const FooterImage(this.image, {super.key, this.semanticLabel});
+  const FooterImage(this.image, {super.key, this.darkImage, this.semanticLabel});
 
   final ImageProvider image;
+
+  /// Used while the app is shown in dark mode.
+  final ImageProvider? darkImage;
   final String? semanticLabel;
 
   @override
@@ -40,7 +43,11 @@ final class FooterImage extends SettingsFooter {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: Image(
-            image: image,
+            // The effective theme: the app setting, or the device's if "System".
+            image: CupertinoTheme.brightnessOf(context) == Brightness.dark
+                ? darkImage ?? image
+                : image,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(), // file not added
             width: double.infinity,
             fit: BoxFit.fitWidth,
             semanticLabel: semanticLabel,

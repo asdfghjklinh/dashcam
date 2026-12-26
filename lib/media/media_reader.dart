@@ -13,12 +13,18 @@ abstract interface class MediaReader {
 }
 
 class FileMediaReader implements MediaReader {
+  /// The first frames of a recording can be black, so look a little later.
+  static const _thumbnailAt = Duration(seconds: 1);
+
   final _thumbnails = FcNativeVideoThumbnail();
 
   @override
   Future<VideoInfo?> describe(String path, String thumbnailPath) async {
     final info = await readMp4Info(path);
     if (info == null) return null;
+    // Very short clips: take the middle instead.
+    final half = info.duration ~/ 2;
+    final at = half < _thumbnailAt ? half : _thumbnailAt;
     try {
       final created = await _thumbnails.saveThumbnailToFile(
         srcFile: path,
@@ -26,6 +32,7 @@ class FileMediaReader implements MediaReader {
         width: 480,
         height: 480,
         quality: 70,
+        at: FcVideoThumbnailTime(at.inMilliseconds, .milliseconds),
       );
       return created ? info : null;
     } catch (error, stack) {

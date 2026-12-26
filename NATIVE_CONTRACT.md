@@ -7,7 +7,7 @@ MethodChannel `dashcam/camera`. Định nghĩa tại:
 
 | Method | Tham số | Thành công |
 |---|---|---|
-| `initialize` | settings | `{textureId, previewWidth, previewHeight, viewOrientation, microphonePermission}` |
+| `initializeCam` | settings | `{textureId, previewWidth, previewHeight, viewOrientation, microphonePermission}` |
 | `applySettings` | settings | `null` |
 | `startRecording` | `{path}` | `{hasAudio, viewOrientation}` |
 | `stopRecording` | – | `{path}` |
@@ -16,7 +16,7 @@ MethodChannel `dashcam/camera`. Định nghĩa tại:
 | `requestMicrophonePermission` | – | như trên, sau khi người dùng trả lời |
 | `openAppSettings` | – | `null` |
 
-- `initialize` phải idempotent; xin quyền camera, rồi quyền micro nếu chưa hỏi.
+- `initializeCam` phải idempotent; xin quyền camera, rồi quyền micro nếu chưa hỏi.
 - `denied` nghĩa là hộp thoại hệ thống không hiện được nữa (Android: bị từ chối vĩnh viễn).
 - Dart chọn đường dẫn file (`RecordingStore`); native ghi đúng vào đó.
 - `startRecording` ghi âm khi `recordAudio` bật và có quyền; nếu không vẫn quay, trả `hasAudio: false`.
@@ -34,7 +34,7 @@ Dart tự thêm `NOT_IMPLEMENTED`, `UNKNOWN`. Câu hiển thị nằm ở `strin
 |---|---|
 | `onSafetyAlert` | `{reason: "distance"\|"ttc", distance, unit: "m"\|"ft", laneConfidence}` |
 | `onLaneStatus` | `{enabled, trusted, confidence, minConfidence, source}` |
-| `onPreviewChanged` | như kết quả `initialize` |
+| `onPreviewChanged` | như kết quả `initializeCam` |
 | `onRecordingStateChanged` | `{isRecording, path?}` (chỉ khi native tự dừng) |
 | `onError` | `{code, message}` |
 | `onViewOrientationChanged` | `{orientation: "portraitUp"\|"landscapeLeft"\|"landscapeRight"}`, chỉ khi UI cần đổi |
@@ -69,8 +69,9 @@ Dừng quay thì native gửi lại hướng hiện tại. Đổi cài đặt h�
 
 ## Cảnh báo tốc độ
 
-Settings gửi kèm `speedAlert` (bool), `speedMax`, `speedMin` (int, theo `speedUnit`; 0 = không cảnh báo).
-Các khoá `custom*` chỉ để Dart lưu, native bỏ qua.
+Settings gửi kèm `speedAlert` (bool), `speedMax`, `speedMin` (int, theo `speedUnit`; 0 = không cảnh báo ngưỡng đó).
+`speedAlertSmart` (bool): true thì native lọc cảnh báo lúc mới khởi hành và cảnh báo lặp.
+Các khoá `custom*`, `maxAlert*`, `minAlert*` chỉ để Dart lưu, native bỏ qua.
 
 Event `onSpeedAlert`: `{type: "max"|"min", speed, limit, unit: "kmh"|"mph", soundAlert}`.
 

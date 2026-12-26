@@ -91,44 +91,77 @@ class SettingsTab extends StatelessWidget {
         onChanged: (v) => setSys.update((s) => apply(s, v)),
       );
 
+  /// One ADAS heading over four small cards.
   Widget _adasSection(BuildContext context) {
     final s = setSys.value;
-    return SettingsSection(
-      title: context.tr('adas.title'),
+    const gap = 10.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _link(context,
-            titleKey: 'adas.detectCar',
-            read: (s) => s.aiDetectCar,
-            values: DetectLevel.values,
-            apply: (s, v) => s.copyWith(aiDetectCar: v)),
-        _toggle(context,
-            titleKey: 'adas.carBox',
-            value: s.showCarBounding,
-            apply: (s, v) => s.copyWith(showCarBounding: v)),
-        _link(context,
-            titleKey: 'adas.label',
-            read: (s) => s.boundingLabel,
-            values: BoundingLabel.values,
-            apply: (s, v) => s.copyWith(boundingLabel: v)),
-        _link(context,
-            titleKey: 'adas.detectLane',
-            read: (s) => s.aiDetectLane,
-            values: DetectLevel.values,
-            apply: (s, v) => s.copyWith(aiDetectLane: v)),
-        _toggle(context,
-            titleKey: 'adas.laneBox',
-            value: s.showLaneBounding,
-            apply: (s, v) => s.copyWith(showLaneBounding: v)),
-        _toggle(context,
-            titleKey: 'adas.distanceSound',
-            value: s.soundDistanceAlert,
-            apply: (s, v) => s.copyWith(soundDistanceAlert: v)),
-        _picker(context,
-            titleKey: 'adas.roadType',
-            value: s.roadType,
-            values: RoadType.values,
-            apply: (s, v) => s.copyWith(roadType: v)),
-        SpeedAlertRow(setSys: setSys, orientation: orientation),
+        // Vehicle ahead
+        SettingsSection(
+          title: context.tr('adas.title'),
+          children: [
+            _link(context,
+                titleKey: 'adas.detectCar',
+                read: (s) => s.aiDetectCar,
+                values: DetectLevel.values,
+                apply: (s, v) => s.withDetectCar(v)),
+            _toggle(context,
+                titleKey: 'adas.carBox',
+                value: s.showCarBounding,
+                apply: (s, v) => s.withCarBounding(v)),
+            _link(context,
+                titleKey: 'adas.label',
+                read: (s) => s.boundingLabel,
+                values: BoundingLabel.values,
+                apply: (s, v) => s.withBoundingLabel(v)),
+          ],
+        ),
+        // Lanes
+        SettingsSection(
+          topGap: gap,
+          children: [
+            _link(context,
+                titleKey: 'adas.detectLane',
+                read: (s) => s.aiDetectLane,
+                values: DetectLevel.values,
+                apply: (s, v) => s.withDetectLane(v)),
+            _toggle(context,
+                titleKey: 'adas.laneBox',
+                value: s.showLaneBounding,
+                apply: (s, v) => s.withLaneBounding(v)),
+            if (s.aiDetectLane != DetectLevel.turnOff) ComputeTuneRow(dashcam: dashcam),
+          ],
+        ),
+        // Safe distance
+        SettingsSection(
+          topGap: gap,
+          children: [
+            _toggle(context,
+                titleKey: 'adas.distanceSound',
+                value: s.soundDistanceAlert,
+                apply: (s, v) => s.withDistanceSound(v)),
+          ],
+        ),
+        // Speed
+        SettingsSection(
+          topGap: gap,
+          children: [
+            _picker(context,
+                titleKey: 'adas.roadType',
+                value: s.roadType,
+                values: RoadType.values,
+                apply: (s, v) => s.copyWith(roadType: v)),
+            _picker(context,
+                titleKey: 'rec.speedUnit',
+                value: s.speedUnit,
+                values: SpeedUnit.values,
+                labelOf: (v) => v == SpeedUnit.kmh ? 'km/h' : 'mph',
+                apply: (s, v) => s.copyWith(speedUnit: v)),
+            SpeedAlertRow(setSys: setSys, orientation: orientation),
+          ],
+        ),
       ],
     );
   }
@@ -146,8 +179,6 @@ class SettingsTab extends StatelessWidget {
   }
 
   Widget _recordingSection(BuildContext context) {
-    final brightness = MediaQuery.platformBrightnessOf(context);
-    final bool isDeviceDarkMode = brightness == Brightness.dark;
     final s = setSys.value;
     return SettingsSection(
       title: context.tr('rec.title'),
@@ -160,26 +191,19 @@ class SettingsTab extends StatelessWidget {
             // Changing the capture format would break the current file.
             isEnabled: () => !dashcam.isRecording,
             footer: (_) => [
-              FooterText(context.tr('rec.resolutionFooter')),
-              // làm thế nào lấy được DarkMode hiện tại của thiết bị?
-              FooterImage(AssetImage(isDeviceDarkMode
-                  ? 'assets/images/resolution_dark.jpg'
-                  : 'assets/images/resolution_light.jpg')),
-              FooterText('TODO: Mô tả thêm'),
-            ],
+                  FooterText(context.tr('rec.resolutionFooter')),
+                  const FooterImage(
+                    AssetImage('assets/images/resolution_light.jpg'),
+                    darkImage: AssetImage('assets/images/resolution_dark.jpg'),
+                  ),
+                  const FooterText('TODO: Mô tả thêm'),
+                ],
             apply: (s, v) => dashcam.isRecording ? s : s.copyWith(resolution: v)),
         _link(context,
             titleKey: 'rec.performance',
             read: (s) => s.performanceMode,
             values: PerformanceMode.values,
             apply: (s, v) => s.copyWith(performanceMode: v)),
-        if (s.aiDetectLane != DetectLevel.turnOff) ComputeTuneRow(dashcam: dashcam),
-        _picker(context,
-            titleKey: 'rec.speedUnit',
-            value: s.speedUnit,
-            values: SpeedUnit.values,
-            labelOf: (v) => v == SpeedUnit.kmh ? 'km/h' : 'mph',
-            apply: (s, v) => s.copyWith(speedUnit: v)),
         SwitchRow(
           title: context.tr('rec.audio'),
           value: s.recordAudio,

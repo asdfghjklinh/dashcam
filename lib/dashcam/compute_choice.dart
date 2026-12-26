@@ -1,12 +1,16 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Native saves these after measuring (UserDefaults on iOS).
-const _keys = ['dashcam.lane.compute.v1.choice', 'dashcam.lane.compute.v1.os'];
+/// What native saved after measuring (UserDefaults on iOS).
+typedef SavedCompute = ({String os, String choice});
 
-Future<bool> hasSavedComputeChoice() async {
-  final preferences = SharedPreferencesAsync();
-  for (final key in _keys) {
-    if (!await preferences.containsKey(key)) return false;
-  }
-  return true;
+const _osKey = 'dashcam.lane.compute.v1.os';
+const _choiceKey = 'dashcam.lane.compute.v1.choice';
+
+/// null unless both keys exist.
+Future<SavedCompute?> readSavedCompute() async {
+  final all = await SharedPreferencesAsync().getAll(allowList: {_osKey, _choiceKey});
+  final os = all[_osKey];
+  final choice = all[_choiceKey];
+  if (os == null || choice == null) return null;
+  return (os: '$os', choice: '$choice');
 }

@@ -19,8 +19,8 @@ class DashcamController extends ChangeNotifier {
     required this.recordings,
     required this.setApp,
     required this.setSys,
-    Future<bool> Function() hasComputeChoice = hasSavedComputeChoice,
-  }) : _hasComputeChoice = hasComputeChoice {
+    Future<SavedCompute?> Function() savedComputeReader = readSavedCompute,
+  }) : _readSavedCompute = savedComputeReader {
     refreshComputeChoice();
     _events = bridge.events.listen(_onEvent);
     setSys.addListener(_syncSettings);
@@ -58,10 +58,13 @@ class DashcamController extends ChangeNotifier {
   /// Progress of the current or last compute measurement in this session.
   final ValueNotifier<ComputeTuneProgress?> computeTune = ValueNotifier(null);
 
-  /// True once native has picked and saved a compute unit.
-  bool computeTuned = false;
+  /// The compute unit native saved earlier, if any.
+  SavedCompute? savedCompute;
+  bool _tunedThisSession = false;
 
-  final Future<bool> Function() _hasComputeChoice;
+  bool get computeTuned => _tunedThisSession || savedCompute != null;
+
+  final Future<SavedCompute?> Function() _readSavedCompute;
   Timer? _speedAlertTimer;
 
   /// How long the red text stays after the latest event.
@@ -174,7 +177,7 @@ class DashcamController extends ChangeNotifier {
   }
 
   /// Keeps the user's intent: iOS may restart the app when the permission
-  /// changes. If it is still denied, the next initialize turns this off.
+  /// changes. If it is still denied, the next initializeCam turns this off.
   Future<void> openMicrophoneSettings() async {
     await _saveRecordAudio(true);
     try {
@@ -191,9 +194,9 @@ class DashcamController extends ChangeNotifier {
 
   Future<void> refreshComputeChoice() async {
     try {
-      final saved = await _hasComputeChoice();
-      if (saved == computeTuned) return;
-      computeTuned = saved;
+      final saved = await _readSavedCompute();
+      if (saved == savedCompute) return;
+      savedCompute = saved;
       notifyListeners();
     } catch (error, stack) {
       FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
@@ -261,9 +264,10 @@ class DashcamController extends ChangeNotifier {
         _showSpeedAlert(event);
       case ComputeTuneProgress():
         computeTune.value = event;
-        if (event.state == ComputeTuneState.done && !computeTuned) {
-          computeTuned = true;
+        if (event.state == ComputeTuneState.done) {
+          _tunedThisSession = true;
           notifyListeners();
+          refreshComputeChoice(); // show what native just saved
         }
       case LaneStatus():
         laneStatus.value = event;

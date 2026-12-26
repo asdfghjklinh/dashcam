@@ -1,6 +1,5 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
-import 'package:z_debug/debug_provider.dart';
 
 import 'camera_bridge.dart';
 
