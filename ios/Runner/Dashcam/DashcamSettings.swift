@@ -11,7 +11,7 @@ import QuartzCore
 //   boundingLabel: "turnOff" | "distance" | "stopTime" | "showBoth"
 //   speedAlert: Bool bật Cảnh báo tốc độ;  speedMax / speedMin: số (cùng đơn vị speedUnit đang chọn; 0 hoặc thiếu = không báo chiều đó)
 //       -> native gửi event onSpeedAlert (xem SpeedAlertMonitor)
-//   soundDistanceAlert, showCarBounding, showLaneBounding, recordAudio: Bool;   language: "vi" | khác = en
+//   soundDistanceAlert, showCarBounding, showLaneBounding, recordAudio: Bool;   isFontSize: "small" | "medium" | "large" (hoặc 0|1|2)
 // Tuỳ chọn (Dart điều phối tải / thử nghiệm; null hoặc thiếu = dùng mặc định):
 //   performanceMode: "powerSaving" | "normal" (mặc định) | "performance". Chọn điểm trong vùng % frame của mỗi mức
 //       (veryLow 5-23, low 23-41, medium 41-59, high 59-77, veryHigh 77-95) và cách hạ tải. Xem LoadPolicy.percent:
@@ -58,10 +58,11 @@ struct DashcamRuntimeSettings {
     var boundingLabel: BoundingLabelMode = .distance
     var aiDetectLane: SamplingLevel = .veryLow
     var showLaneBounding = true
-    var language: String?
+    var fontLevel: OverlayFontLevel = .medium
     var speedAlertEnabled = false
     var speedMax = 0.0                  // Theo đơn vị đang chọn (km/h hoặc mph); 0 = không báo
     var speedMin = 0.0
+    var speedAlertSmart = true          // true: lọc chống spam; false: vi phạm là báo ngay (vẫn không báo khi chưa từng đạt tốc độ tối thiểu)
 
     // Tuỳ chọn điều phối tải / thử nghiệm
     var performanceMode: PerformanceMode = .normal
@@ -82,8 +83,9 @@ struct DashcamRuntimeSettings {
         if let v = args["boundingLabel"] as? String { boundingLabel = BoundingLabelMode(dartKey: v) }
         if let v = args["aiDetectLane"] as? String { aiDetectLane = SamplingLevel(dartKey: v) }
         if let v = args["showLaneBounding"] as? Bool { showLaneBounding = v }
-        if let v = args["language"] as? String { language = v }
+        if args.keys.contains("isFontSize") { fontLevel = OverlayFontLevel(dartValue: args["isFontSize"]) }
         if let v = args["speedAlert"] as? Bool { speedAlertEnabled = v }
+        if let v = args["speedAlertSmart"] as? Bool { speedAlertSmart = v }
         if args.keys.contains("speedMax") { speedMax = max(0, (args["speedMax"] as? NSNumber)?.doubleValue ?? 0) }
         if args.keys.contains("speedMin") { speedMin = max(0, (args["speedMin"] as? NSNumber)?.doubleValue ?? 0) }
 
@@ -95,7 +97,7 @@ struct DashcamRuntimeSettings {
     /// Cấu hình cảnh báo tốc độ đổi sang km/h (nội bộ luôn dùng km/h)
     var speedAlertConfig: SpeedAlertMonitor.Config {
         let k = isMetric ? 1.0 : 1.609344
-        return SpeedAlertMonitor.Config(enabled: speedAlertEnabled, maxKmh: speedMax * k, minKmh: speedMin * k)
+        return SpeedAlertMonitor.Config(enabled: speedAlertEnabled, maxKmh: speedMax * k, minKmh: speedMin * k, smart: speedAlertSmart)
     }
 
     // MARK: - Quy tắc chạy model
@@ -126,6 +128,7 @@ extension TelemetryData {
     /// Phần overlay phụ thuộc cài đặt (không gồm số liệu cảm biến)
     mutating func applyDisplay(from s: DashcamRuntimeSettings) {
         appName = s.appName
+        fontLevel = s.fontLevel
         speedUnit = s.isMetric ? "kmh" : "mph"
         showBoundingBox = s.showCarBounding
         showDistance = s.boundingLabel.showsDistance
@@ -161,6 +164,9 @@ enum SpeedAlertPolicy {
     static let respondRiseKmh = 2.0             // Sau khi đã báo: chỉ báo lại nếu người lái ĐÃ tăng tốc ít nhất chừng này mà vẫn chưa đủ ...
     static let minRepeatSeconds = 45.0          // ... và cách lần báo trước ít nhất chừng này
     static let minGapSeconds = 20.0             // Hai đợt báo "quá chậm" liên tiếp cách nhau ít nhất chừng này
+
+    // Chế độ KHÔNG thông minh (speedAlertSmart = false): vi phạm là báo, chỉ giữ khoảng cách tối thiểu để âm báo không chồng nhau
+    static let plainRepeatSeconds = 3.0         // Còn vi phạm thì báo lại mỗi chừng này giây (đặt 1.0 = mỗi mẫu 1 giây)
 }
 
 /// Quyết định có phát cảnh báo tốc độ hay không (chỉ dùng trên một luồng: luồng frame).
@@ -176,6 +182,7 @@ final class SpeedAlertMonitor {
         var enabled: Bool
         var maxKmh: Double
         var minKmh: Double
+        var smart: Bool = true
     }
 
     private typealias P = SpeedAlertPolicy
@@ -196,7 +203,12 @@ final class SpeedAlertMonitor {
     private var alertSpeed: Double?           // Tốc độ lúc báo gần nhất trong đợt thấp hiện tại
     private var lastMinAlert: CFTimeInterval = 0
 
+    // Chế độ không lọc
+    private var reachedMin = false
+    private var lastPlainAlert: CFTimeInterval = 0
+
     func reset() {
+        reachedMin = false; lastPlainAlert = 0
         history.removeAll()
         overSince = nil; maxAlertCount = 0; lastMaxAlert = 0
         cruiseSince = nil; inGroove = false; underSince = nil; alertSpeed = nil; lastMinAlert = 0
@@ -215,8 +227,33 @@ final class SpeedAlertMonitor {
         history.append((now, speedKmh))
         history.removeAll { now - $0.t > 20 }
 
+        if !config.smart { return checkPlain(speedKmh, now: now) }
         if let a = checkMax(speedKmh, now: now) { return a }
         return checkMin(speedKmh, now: now)
+    }
+
+    /// Không lọc: vượt tối đa => báo ngay; đã từng đạt >= tối thiểu rồi tụt xuống dưới => báo ngay.
+    /// Lúc mới khởi hành (chưa đạt tối thiểu) hoặc sau khi dừng (< stopKmh) thì không báo "quá chậm" cho tới khi đạt tối thiểu lại.
+    private func checkPlain(_ speed: Double, now: CFTimeInterval) -> SpeedAlert? {
+        let maxLimit = config.maxKmh
+        let minLimit = config.minKmh
+
+        if minLimit > 0 {
+            if speed < P.stopKmh { reachedMin = false }
+            else if speed >= minLimit { reachedMin = true }
+        }
+
+        var kind: SpeedAlert.Kind?
+        var limit = 0.0
+        if maxLimit > 0, speed > maxLimit {
+            kind = .max; limit = maxLimit
+        } else if minLimit > 0, reachedMin, speed < minLimit {
+            kind = .min; limit = minLimit
+        }
+        guard let k = kind else { return nil }
+        guard now - lastPlainAlert >= P.plainRepeatSeconds else { return nil }
+        lastPlainAlert = now
+        return SpeedAlert(kind: k, speedKmh: speed, limitKmh: limit)
     }
 
     private func checkMax(_ speed: Double, now: CFTimeInterval) -> SpeedAlert? {

@@ -17,6 +17,7 @@ struct TelemetryData {
     var longitude: Double = 0.0
     var showBoundingBox: Bool = true       // Khung quanh xe (xanh / đỏ khi vi phạm)
     var showDistance: Bool = true          // Nhãn khoảng cách, dưới khung
+    var fontLevel: OverlayFontLevel = .medium   // Cỡ chữ overlay do Dart chọn (isFontSize)
     var showStopTime: Bool = false         // Nhãn thời gian dừng, trên khung
     var stopTimeSeconds: Double? = nil     // Thời gian ước lượng dừng được sau khi đạp phanh (nil: chưa đủ tốc độ)
 
@@ -28,6 +29,60 @@ struct TelemetryData {
             let kmh = Int(speedKmh.rounded())
             return "\(kmh) km/h"
         }
+    }
+}
+
+// MARK: - OverlayTextConfig
+
+/// Mức cỡ chữ do Dart chọn (key `isFontSize`): "small" | "medium" | "large" (hoặc số 0 | 1 | 2). Mặc định medium.
+enum OverlayFontLevel: Int {
+    case small = 0, medium, large
+
+    init(dartValue: Any?) {
+        if let s = dartValue as? String {
+            let k = s.lowercased()
+            if k.contains("small") { self = .small; return }
+            if k.contains("large") { self = .large; return }
+            if k.contains("medium") { self = .medium; return }
+            if let n = Int(k), let l = OverlayFontLevel(rawValue: n) { self = l; return }
+        } else if let n = (dartValue as? NSNumber)?.intValue, let l = OverlayFontLevel(rawValue: n) {
+            self = l; return
+        }
+        self = .medium
+    }
+}
+
+/// Cỡ chữ overlay theo TỶ LỆ khung hình, không phụ thuộc độ phân giải (480p / 720p / 1080p / 4K trông cùng cỡ).
+/// Cỡ chữ (pixel) = % × cạnh NGẮN của khung hình theo chiều người xem (dọc: bề ngang; ngang: bề cao).
+/// Tất cả các số dưới đây là để bạn chỉnh và thử.
+enum OverlayTextConfig {
+    // Theo mức cỡ chữ [small, medium, large]
+    static var portraitUpPercent: [CGFloat] = [2.6, 3.2, 3.8]   // Quay dọc, dòng TRÊN (ngày giờ + toạ độ): % bề ngang
+    static var labelRatio: [CGFloat] = [0.8, 1.0, 1.2]          // Nhãn quanh khung xe = chữ dòng trên × hệ số (quay dọc)
+
+    // Độ lệch (cùng đơn vị %, hệ số nhãn cộng thẳng vào); 0 = bằng nhau
+    static var downExtraPercent: CGFloat = 1.0          // Dòng DƯỚI (tên app + tốc độ) lớn hơn dòng trên chừng này
+    static var landscapeExtraPercent: CGFloat = 0.5     // Quay ngang lớn hơn quay dọc chừng này (áp cho cả dòng trên và dưới)
+    static var landscapeLabelRatioExtra: CGFloat = 0.0  // Hệ số nhãn khi quay ngang cộng thêm chừng này
+
+    static var paddingPercent: [CGFloat] = [5.0, 4.0, 3.0]   // Lề từ chữ tới mép khung hình (% cạnh ngắn) theo [small, medium, large]; cùng mức thì cố định cho cả 4 góc
+
+    static func padding(level: OverlayFontLevel, viewWidth: CGFloat, viewHeight: CGFloat) -> CGFloat {
+        (min(viewWidth, viewHeight) * paddingPercent[level.rawValue] / 100.0).rounded()
+    }
+
+    static let minFontSize: CGFloat = 10                // Chặn dưới để video rất nhỏ vẫn đọc được
+
+    struct Sizes { let up: CGFloat; let down: CGFloat; let label: CGFloat }
+
+    static func sizes(level: OverlayFontLevel, isLandscape: Bool, viewWidth: CGFloat, viewHeight: CGFloat) -> Sizes {
+        let base = isLandscape ? viewHeight : viewWidth
+        let upPercent = portraitUpPercent[level.rawValue] + (isLandscape ? landscapeExtraPercent : 0)
+        let downPercent = upPercent + downExtraPercent
+        let ratio = labelRatio[level.rawValue] + (isLandscape ? landscapeLabelRatioExtra : 0)
+        let up = max(minFontSize, (base * upPercent / 100.0).rounded())
+        let down = max(minFontSize, (base * downPercent / 100.0).rounded())
+        return Sizes(up: up, down: down, label: max(minFontSize, (up * ratio).rounded()))
     }
 }
 
@@ -48,33 +103,49 @@ class TelemetryOverlayRenderer {
     private static let safeColor = (r: 0.0, g: 0.95, b: 0.4)
     private static let dangerColor = (r: 1.0, g: 0.15, b: 0.15)
 
-    private lazy var baseAttributes: [NSAttributedString.Key: Any] = {
+    /// Cỡ chữ góc (pixel) của frame đang vẽ; tính lại mỗi frame từ độ phân giải + hướng (xem OverlayTextConfig)
+    private var fontUp: CGFloat = 28.0          // Dòng trên (ngày giờ + toạ độ)
+    private var fontDown: CGFloat = 28.0        // Dòng dưới (tên app + tốc độ)
+    private var labelFontSize: CGFloat = 22.0   // Nhãn quanh khung xe
+    private var fitCache: [String: CGFloat] = [:]
+    private var textInsets: [String: CGSize] = [:]      // Phần đệm trong suốt quanh chữ của từng ảnh chữ (để căn chữ thật sát lề)
+    private var attributesCache: [String: [NSAttributedString.Key: Any]] = [:]
+
+    /// Chữ góc (ngày giờ, toạ độ, tên app, tốc độ): trắng, đổ bóng theo tỷ lệ cỡ chữ
+    private func cornerAttributes(size: CGFloat) -> [NSAttributedString.Key: Any] {
+        let key = "corner_\(Int(size))"
+        if let a = attributesCache[key] { return a }
         let shadow = NSShadow()
         shadow.shadowColor = UIColor.black.withAlphaComponent(0.9)
-        shadow.shadowOffset = CGSize(width: 2.0, height: 2.0)
-        shadow.shadowBlurRadius = 4.0
-        return [
-            .font: UIFont(name: fontName, size: 28.0) ?? UIFont.boldSystemFont(ofSize: 28.0),
+        shadow.shadowOffset = CGSize(width: size * 0.07, height: size * 0.07)
+        shadow.shadowBlurRadius = size * 0.14
+        let a: [NSAttributedString.Key: Any] = [
+            .font: UIFont(name: fontName, size: size) ?? UIFont.boldSystemFont(ofSize: size),
             .foregroundColor: UIColor.white,
             .shadow: shadow
         ]
-    }()
+        attributesCache[key] = a
+        return a
+    }
 
-    private lazy var safeBadgeAttributes: [NSAttributedString.Key: Any] = makeBadgeAttributes(isDanger: false)
-    private lazy var dangerBadgeAttributes: [NSAttributedString.Key: Any] = makeBadgeAttributes(isDanger: true)
-
-    private func makeBadgeAttributes(isDanger: Bool) -> [NSAttributedString.Key: Any] {
+    /// Nhãn khoảng cách / thời gian dừng: xanh (an toàn) hoặc đỏ (nguy hiểm)
+    private func badgeAttributes(isDanger: Bool) -> [NSAttributedString.Key: Any] {
+        let size = labelFontSize
+        let key = "badge_\(isDanger ? "d" : "s")_\(Int(size))"
+        if let a = attributesCache[key] { return a }
         let shadow = NSShadow()
         shadow.shadowColor = UIColor.black.withAlphaComponent(0.85)
-        shadow.shadowOffset = CGSize(width: 1.5, height: 1.5)
-        shadow.shadowBlurRadius = 3.0
+        shadow.shadowOffset = CGSize(width: size * 0.07, height: size * 0.07)
+        shadow.shadowBlurRadius = size * 0.14
 
         let c = isDanger ? Self.dangerColor : Self.safeColor
-        return [
-            .font: UIFont(name: fontName, size: 22.0) ?? UIFont.boldSystemFont(ofSize: 22.0),
+        let a: [NSAttributedString.Key: Any] = [
+            .font: UIFont(name: fontName, size: size) ?? UIFont.boldSystemFont(ofSize: size),
             .foregroundColor: UIColor(red: c.r, green: c.g, blue: c.b, alpha: 1.0),
             .shadow: shadow
         ]
+        attributesCache[key] = a
+        return a
     }
 
     private func cachedTextCIImage(key: String, text: String, attributes: [NSAttributedString.Key: Any]) -> CIImage? {
@@ -83,12 +154,15 @@ class TelemetryOverlayRenderer {
         }
         if textCache.count > 128 {
             textCache.removeAll(keepingCapacity: true)
+            textInsets.removeAll(keepingCapacity: true)
         }
 
         let attr = NSAttributedString(string: text, attributes: attributes)
         let strSize = attr.size()
-        let w = max(1, Int(ceil(strSize.width + 16)))
-        let h = max(1, Int(ceil(strSize.height + 12)))
+        let padX = max(4, ceil(strSize.height * 0.3))     // Đệm cho bóng chữ, theo cỡ chữ
+        let padY = max(3, ceil(strSize.height * 0.2))
+        let w = max(1, Int(ceil(strSize.width + 2 * padX)))
+        let h = max(1, Int(ceil(strSize.height + 2 * padY)))
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
@@ -96,7 +170,7 @@ class TelemetryOverlayRenderer {
 
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
         let img = renderer.image { _ in
-            attr.draw(at: CGPoint(x: 8, y: 6))
+            attr.draw(at: CGPoint(x: padX, y: padY))
         }
         guard let cgImg = img.cgImage else { return nil }
 
@@ -105,6 +179,7 @@ class TelemetryOverlayRenderer {
             by: CGAffineTransform(translationX: -rawCI.extent.origin.x, y: -rawCI.extent.origin.y)
         )
         textCache[key] = normalizedCI
+        textInsets[key] = CGSize(width: padX, height: padY)
         return normalizedCI
     }
 
@@ -137,11 +212,11 @@ class TelemetryOverlayRenderer {
         bufferWidth: CGFloat,
         bufferHeight: CGFloat
     ) -> CIImage? {
-        let key = "\(prefix)_\(isDanger ? "danger" : "safe")_\(text)"
+        let key = "\(prefix)_\(isDanger ? "danger" : "safe")_\(Int(labelFontSize))_\(text)"
         guard let rawBadge = cachedTextCIImage(
             key: key,
             text: text,
-            attributes: isDanger ? dangerBadgeAttributes : safeBadgeAttributes
+            attributes: badgeAttributes(isDanger: isDanger)
         ) else { return nil }
 
         let rotated = rotateBadgeForViewer(rawBadge, orientation: orientation)
@@ -204,6 +279,17 @@ class TelemetryOverlayRenderer {
         let hCG = CGFloat(height)
 
         var composite = CIImage(cvPixelBuffer: pixelBuffer)
+
+        let isLandscapeView = FrameGeometry.isLandscape(orientation)
+        let sizes = OverlayTextConfig.sizes(
+            level: telemetry.fontLevel,
+            isLandscape: isLandscapeView,
+            viewWidth: isLandscapeView ? hCG : wCG,
+            viewHeight: isLandscapeView ? wCG : hCG
+        )
+        fontUp = sizes.up
+        fontDown = sizes.down
+        labelFontSize = sizes.label
 
         // Lớp phủ làn đường (xanh dương nhạt, trong suốt) nằm dưới khung xe
         if let lane = laneOverlay,
@@ -447,15 +533,18 @@ class TelemetryOverlayRenderer {
         let viewWidth = isLandscape ? bufferHeight : bufferWidth
         let viewHeight = isLandscape ? bufferWidth : bufferHeight
 
-        let marginX: CGFloat = 36.0
-        let marginY: CGFloat = 32.0
         let gpsText = formatGPS(lat: telemetry.latitude, lon: telemetry.longitude)
 
-        let items: [(key: String, text: String, corner: Corner)] = [
-            ("ts_\(telemetry.timestampString)", telemetry.timestampString, .topLeft),
-            ("gps_\(gpsText)", gpsText, .topRight),
-            ("app_\(telemetry.appName)", telemetry.appName, .bottomLeft),
-            ("spd_\(telemetry.formattedSpeed)", telemetry.formattedSpeed, .bottomRight)
+        // Mỗi dòng 2 chữ cùng cỡ; nếu 2 chữ cộng lại rộng hơn khung hình thì thu nhỏ vừa đủ để không chồng nhau
+        let padding = OverlayTextConfig.padding(level: telemetry.fontLevel, viewWidth: viewWidth, viewHeight: viewHeight)
+        let sizeUp = fittedSize(fontUp, viewWidth: viewWidth, padding: padding, left: telemetry.timestampString, right: gpsText)
+        let sizeDown = fittedSize(fontDown, viewWidth: viewWidth, padding: padding, left: telemetry.appName, right: telemetry.formattedSpeed)
+
+        let items: [(key: String, text: String, corner: Corner, size: CGFloat)] = [
+            ("ts_\(Int(sizeUp))_\(telemetry.timestampString)", telemetry.timestampString, .topLeft, sizeUp),
+            ("gps_\(Int(sizeUp))_\(gpsText)", gpsText, .topRight, sizeUp),
+            ("app_\(Int(sizeDown))_\(telemetry.appName)", telemetry.appName, .bottomLeft, sizeDown),
+            ("spd_\(Int(sizeDown))_\(telemetry.formattedSpeed)", telemetry.formattedSpeed, .bottomRight, sizeDown)
         ]
 
         var layers: [CIImage] = []
@@ -464,8 +553,13 @@ class TelemetryOverlayRenderer {
             guard let badge = cachedTextCIImage(
                 key: item.key,
                 text: item.text,
-                attributes: baseAttributes
+                attributes: cornerAttributes(size: item.size)
             ) else { continue }
+
+            // Lề cố định (không phụ thuộc cỡ chữ); trừ phần đệm trong suốt của ảnh chữ để nét chữ thật sự cách mép đúng `padding`
+            let inset = textInsets[item.key] ?? .zero
+            let marginX = padding - inset.width
+            let marginY = padding - inset.height
 
             let bw = badge.extent.width
             let bh = badge.extent.height
@@ -530,21 +624,36 @@ class TelemetryOverlayRenderer {
         }
     }
 
+    /// Thu nhỏ cỡ chữ (nếu cần) để `left` + khoảng cách + `right` vừa bề ngang khung hình. Kết quả nhớ theo khoá nên không đo lại mỗi frame.
+    private func fittedSize(_ size: CGFloat, viewWidth: CGFloat, padding: CGFloat, left: String, right: String) -> CGFloat {
+        let key = "\(Int(size))|\(Int(viewWidth))|\(Int(padding))|\(left)|\(right)"
+        if let cached = fitCache[key] { return cached }
+        let attrs = cornerAttributes(size: size)
+        let total = NSAttributedString(string: left, attributes: attrs).size().width
+            + NSAttributedString(string: right, attributes: attrs).size().width
+        let available = viewWidth - 2 * padding - size      // trừ 2 lề + một khoảng trống giữa hai chữ
+        var result = size
+        if total > available, total > 0 { result = max(OverlayTextConfig.minFontSize, floor(size * available / total)) }
+        if fitCache.count > 64 { fitCache.removeAll(keepingCapacity: true) }
+        fitCache[key] = result
+        return result
+    }
+
     private func formatGPS(lat: Double, lon: Double) -> String {
-        guard lat != 0.0 || lon != 0.0 else { return "105° 46.116' E, 21° 2.541' N" }
+        guard lat != 0.0 || lon != 0.0 else { return "Location Disabled" }
         let latRef = lat >= 0 ? "N" : "S"
         let lonRef = lon >= 0 ? "E" : "W"
 
-        let absLat = abs(lat)
-        let absLon = abs(lon)
+        func degMin(_ value: Double) -> (Int, Double) {
+            var deg = Int(abs(value))
+            var min = ((abs(value) - Double(deg)) * 60.0 * 1000).rounded() / 1000    // Làm tròn 3 số lẻ trước, tránh ra "60.000"
+            if min >= 60 { deg += 1; min = 0 }
+            return (deg, min)
+        }
+        let (latDeg, latMin) = degMin(lat)
+        let (lonDeg, lonMin) = degMin(lon)
 
-        let latDeg = Int(absLat)
-        let latMin = (absLat - Double(latDeg)) * 60.0
-
-        let lonDeg = Int(absLon)
-        let lonMin = (absLon - Double(lonDeg)) * 60.0
-
-        return String(format: "%03d° %06.3f' %@, %02d° %06.3f' %@", lonDeg, lonMin, lonRef, latDeg, latMin, latRef)
+        return String(format: "%02d°%06.3f'%@, %03d°%06.3f'%@", latDeg, latMin, latRef, lonDeg, lonMin, lonRef)
     }
 
     private func makePixelBufferPool(width: Int, height: Int) -> CVPixelBufferPool? {

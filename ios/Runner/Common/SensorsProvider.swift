@@ -1,6 +1,6 @@
 // File: Runner/Common/SensorsProvider.swift
 import AVFoundation
-//import QuartzCore
+import QuartzCore
 import CoreLocation
 import CoreMotion
 import Foundation

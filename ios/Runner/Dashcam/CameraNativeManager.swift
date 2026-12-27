@@ -73,14 +73,14 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     private var isStartingRecording = false
     private var recordingURL: URL?
 
-    private var overlayLocale = Locale.autoupdatingCurrent                // Theo ngôn ngữ app
     private var timestampTimer: Timer?
     private lazy var dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = Locale.autoupdatingCurrent
+        // Định dạng cố định, không phụ thuộc ngôn ngữ / lịch của máy (tránh năm Phật lịch, chữ số Ả Rập...)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone.autoupdatingCurrent
-        formatter.dateStyle = .short
-        formatter.timeStyle = .medium
+        formatter.dateFormat = "yyyy/MM/dd HH:mm:ss"
         return formatter
     }()
 
@@ -131,10 +131,6 @@ final class CameraNativeManager: NSObject, FlutterTexture {
         let old = settings
         settings.apply(args)
 
-        if args["language"] is String {
-            overlayLocale = Locale(identifier: settings.language == "vi" ? "vi_VN" : "en_US")
-            updateTimestampString()
-        }
         telemetry.update { $0.applyDisplay(from: settings) }
         refreshDerivedSettings()
 
@@ -169,8 +165,7 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     // MARK: - Đồng hồ overlay
 
     private func updateTimestampString() {
-        dateFormatter.locale = overlayLocale
-        dateFormatter.timeZone = TimeZone.autoupdatingCurrent
+        dateFormatter.timeZone = TimeZone.autoupdatingCurrent     // Theo múi giờ hiện tại của máy (đi qua múi giờ khác vẫn đúng)
         let text = dateFormatter.string(from: Date())
         telemetry.update { $0.timestampString = text }
     }

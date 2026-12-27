@@ -41,7 +41,7 @@ Native gọi Dart (event):
   onComputeTuneProgress({state: running|done|aborted|failed, percent 0..100, choice?, results?[{choice,medianMs,cpuMs}], reason?})
   onViewOrientationChanged({orientation: "portraitUp"|"landscapeLeft"|"landscapeRight"})  chỉ khi cài đặt không phải "portrait" và không đang quay
 Mã lỗi: PERMISSION_DENIED, CAMERA_UNAVAILABLE, NOT_INITIALIZED, BAD_ARGUMENTS, ALREADY_RECORDING, NOT_RECORDING, RECORDING_FAILED.
-Khoá bổ sung: recordAudio (Bool), language ("vi" hoặc khác = en).
+Khoá bổ sung: recordAudio (Bool), isFontSize ("small"|"medium"|"large" hoặc 0|1|2; mặc định medium). Key language đã bỏ.
 
 Các khoá cài đặt (thiếu khoá = giữ giá trị trước đó; sai giá trị = dùng mặc định):
   resolution: "360p"|"480p"|"540p"|"720p"(mặc định)|"1080p"|"1440p"|"4k"
@@ -257,6 +257,13 @@ Chiều DƯỚI TỐI THIỂU (phân biệt cố tình / vô tình):
   5. Sau khi báo: tốc độ không tăng = người lái chủ ý chạy chậm, không báo lại; chỉ nhắc lại khi đã tăng >= 2 km/h mà vẫn chưa đủ
      và cách lần trước >= 45 s. Hai đợt báo liên tiếp cách nhau >= 20 s.
 Hằng số: SpeedAlertPolicy.
+Công tắc "Cảnh báo thông minh": key speedAlertSmart (Bool, mặc định true).
+  true  = toàn bộ lọc chống spam ở trên.
+  false = không lọc: vượt tối đa => báo; đã từng chạy >= tối thiểu rồi tụt xuống dưới => báo. Còn vi phạm thì lặp mỗi
+          SpeedAlertPolicy.plainRepeatSeconds (3 s) để âm báo không chồng nhau. Mới khởi hành (chưa đạt tối thiểu) hoặc sau khi
+          dừng (< 5 km/h) thì KHÔNG báo "quá chậm" cho tới khi đạt tối thiểu lại - ở cả hai chế độ.
+Cỡ chữ overlay trên video: OverlayTextConfig (CameraMng/OverlayRenderer.swift): portraitPercent (% bề ngang, quay dọc) và
+  landscapePercent (% bề cao, quay ngang); cỡ chữ, lề, bóng đều tính theo tỷ lệ nên không phụ thuộc độ phân giải.
 Kiến trúc event: 3 event RIÊNG (onSafetyAlert, onLaneStatus, onSpeedAlert), không gộp: ngữ nghĩa khác nhau (cảnh báo một lần / trạng thái định kỳ), payload khác hẳn.
 
 -------------------------------------------------------------------------------
@@ -348,3 +355,18 @@ dashboardLeftY, dashboardRightY, nearLeftX, nearRightX.
   phiên bản Android; tái cấu trúc tầng Dart (người dùng tự làm).
 - Sự kiện báo tiến độ đo nhân (onComputeTune) cho nút đo ở Dart: chưa có (chỉ có log).
 ===============================================================================
+
+
+-------------------------------------------------------------------------------
+OVERLAY TEXT TRÊN VIDEO
+-------------------------------------------------------------------------------
+Ngày giờ: "yyyy/MM/dd HH:mm:ss" (en_US_POSIX, lịch Gregorian, múi giờ máy) - không phụ thuộc ngôn ngữ.
+Toạ độ: "%02d°%06.3f'N, %03d°%06.3f'E" (vĩ độ trước, kinh độ sau); chưa có / không cho phép định vị: "Location Disabled".
+Cỡ chữ (OverlayTextConfig, CameraMng/OverlayRenderer.swift): % của cạnh ngắn khung hình, theo isFontSize:
+  portraitUpPercent [2.6, 3.2, 3.8] (dòng ngày giờ + toạ độ, quay dọc); labelRatio [0.8, 1.0, 1.2] (nhãn quanh khung xe)
+  downExtraPercent 1.0: dòng tên app + tốc độ lớn hơn dòng trên (0 = bằng nhau)
+  landscapeExtraPercent 0.5: quay ngang lớn hơn quay dọc (0 = bằng nhau)
+  landscapeLabelRatioExtra 0.0: hệ số nhãn quay ngang cộng thêm (0 = bằng nhau)
+  Nếu 2 chữ cùng dòng cộng lại rộng hơn khung hình thì tự thu nhỏ để không chồng nhau.
+  paddingPercent [5.0, 4.0, 3.0] theo small/medium/large: lề từ chữ tới mép khung hình (% cạnh ngắn), cùng mức thì cố định cho cả 4 góc
+    => 4 điểm bắt đầu của 4 chữ tạo thành hình chữ nhật cân đối trong khung.
