@@ -46,7 +46,7 @@ Native đã xét `soundDistanceAlert` trước khi gửi `onSafetyAlert`.
 `aiDetectCar`, `showCarBounding`, `boundingLabel`, `aiDetectLane`, `showLaneBounding`,
 `soundDistanceAlert`, `roadType`, `resolution`, `performanceMode`, `speedUnit`, `recordAudio`,
 `appName`, `laneRunPattern` (có thể null), `detectScheduleMode`,
-`measureCompute` (có thể null), `orientation` (`portrait|landscape|auto`), `language` (`en|vi`).
+`orientation` (`portrait|landscape|auto`), `language` (`en|vi`), `isFontSize` (`small|medium|large`).
 
 ## Hướng màn hình
 

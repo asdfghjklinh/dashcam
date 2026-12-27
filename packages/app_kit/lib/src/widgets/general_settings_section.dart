@@ -7,7 +7,7 @@ import '../settings/settings_controller.dart';
 import 'settings_rows.dart';
 import 'settings_section.dart';
 
-/// Theme / language / orientation. Drop into any app's settings screen.
+/// Theme / language / orientation / font size. Drop into any app's settings screen.
 class GeneralSettingsSection extends StatelessWidget {
   const GeneralSettingsSection({
     super.key,
@@ -55,6 +55,14 @@ class GeneralSettingsSection extends StatelessWidget {
             orientation: orientation,
             enabled: orientationEnabled,
             onChanged: (v) => setApp.update((s) => s.copyWith(orientation: v)),
+          ),
+          NavigationLinkRow<AppFontSize>(
+            title: context.tr('general.fontSize'),
+            read: () => setApp.value.isFontSize,
+            listenable: setApp,
+            values: AppFontSize.values,
+            labelOf: (v) => context.tr('font.${v.name}'),
+            onChanged: (v) => setApp.update((s) => s.copyWith(isFontSize: v)),
           ),
         ],
       ),

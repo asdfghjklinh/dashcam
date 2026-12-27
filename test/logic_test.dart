@@ -27,11 +27,12 @@ void main() {
     expect(sound.withDetectLane(DetectLevel.turnOff).soundDistanceAlert, isFalse);
   });
 
-  test('minimum speed never exceeds the maximum', () {
+  test('minimum speed is always below the maximum', () {
     final s = const SetSys().withSpeedMax(100);
-    expect(s.withSpeedMin(100).stepSpeedMin(1).speedMin, 100);
-    expect(s.withSpeedMin(100).stepSpeedMax(-1).speedMax, 100);
-    expect(s.withSpeedMin(150).speedMin, 100);
+    expect(s.withSpeedMin(100).speedMin, 99);
+    expect(s.withSpeedMin(99).stepSpeedMin(1).speedMin, 99);
+    expect(s.withSpeedMin(99).stepSpeedMax(-1).speedMax, 100);
+    expect(s.withSpeedMin(150).speedMin, 99);
   });
 
   test('0 and a switched-off limit both mean no warning', () {
@@ -83,7 +84,6 @@ void main() {
       resolution: VideoResolution.k4,
       roadType: RoadType.highway,
       laneRunPattern: '8:4',
-      measureCompute: true,
       recordAudio: false,
     );
     expect(SetSys.fromJson(original.toJson()).toJson(), original.toJson());
@@ -98,6 +98,13 @@ void main() {
   test('recording names sort by time', () {
     expect(RecordingStore.fileName(DateTime(2026, 12, 24, 0, 26, 5, 7)),
         '20261224_002605_007.mp4');
+  });
+
+  test('font size adds two points either way', () {
+    double body(AppFontSize size) =>
+        OffsetTextScaler(TextScaler.noScaling, size.delta).scale(17);
+    expect(AppFontSize.values.map(body), [15, 17, 19]);
+    expect(SetApp.fromJson({'isFontSize': 'large'}).isFontSize, AppFontSize.large);
   });
 
   test('en and vi have the same keys', () {

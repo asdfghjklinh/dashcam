@@ -89,6 +89,7 @@ class DashcamController extends ChangeNotifier {
   Map<String, Object?> _settingsPayload() => {
         ...setSys.value.toNativeJson(),
         'orientation': setApp.value.orientation.wire,
+        'isFontSize': setApp.value.isFontSize.wire,
         'language': _language,
       };
 

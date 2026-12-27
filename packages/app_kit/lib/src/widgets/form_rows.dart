@@ -104,8 +104,8 @@ class NumberRow extends StatelessWidget {
             const SizedBox(width: 4),
             button(CupertinoIcons.plus, 1),
             const SizedBox(width: 8),
-            SizedBox(
-              width: 40,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 40),
               child: Text(unit, style: TextStyle(color: secondaryColor(context))),
             ),
           ],

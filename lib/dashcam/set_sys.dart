@@ -83,14 +83,12 @@ class SetSys {
     this.appName = 'Dashcam',
     this.laneRunPattern,
     this.detectScheduleMode = DetectScheduleMode.staggered,
-    this.measureCompute,
   });
 
   factory SetSys.fromJson(Map<String, Object?> json) {
     const d = SetSys();
     final appName = json['appName'];
     final pattern = json['laneRunPattern'];
-    final measure = json['measureCompute'];
     final parsed = SetSys(
       aiDetectCar: enumFromWire(DetectLevel.values, json['aiDetectCar'], d.aiDetectCar),
       showCarBounding: boolFromJson(json['showCarBounding'], d.showCarBounding),
@@ -117,7 +115,6 @@ class SetSys {
       laneRunPattern: pattern is String ? pattern : null,
       detectScheduleMode: enumFromWire(
           DetectScheduleMode.values, json['detectScheduleMode'], d.detectScheduleMode),
-      measureCompute: measure is bool ? measure : null,
     );
     // Stored data must obey the same rules as the switches.
     return parsed
@@ -204,14 +201,18 @@ class SetSys {
       ? 0
       : (isHighway ? customMaxHighway : customMaxStreet)?.inUnit(speedUnit) ?? defaultSpeedMax;
 
-  /// Never above an active maximum, even after unit rounding.
+  /// Always at least 1 below an active maximum, even after unit rounding.
   int get speedMin {
     if (!minAlertOn) return 0;
     final wanted = (isHighway ? customMinHighway : customMinStreet)?.inUnit(speedUnit) ??
         defaultSpeedMin;
     final top = speedMax;
-    return top > 0 && wanted > top ? top : wanted;
+    return top > 0 && wanted >= top ? top - 1 : wanted;
   }
+
+  /// Bounds the user can type (0, meaning off, is always allowed).
+  int get lowestSpeedMax => speedMin > 0 ? speedMin + 1 : 0;
+  int get highestSpeedMin => (speedMax > 0 ? speedMax : maxSpeedInput) - 1;
 
   int _pick(int kmh, int mph) => speedUnit == SpeedUnit.kmh ? kmh : mph;
 
@@ -236,16 +237,16 @@ class SetSys {
         : copyWith(customMinStreet: () => limit);
   }
 
-  /// The - and + buttons. A maximum cannot go below the minimum.
+  /// The - and + buttons. A maximum stays above the minimum.
   SetSys stepSpeedMax(int delta) {
     var next = (speedMax + delta).clamp(0, maxSpeedInput);
-    final floor = speedMin;
+    final floor = lowestSpeedMax;
     if (next < floor) next = floor; // also jumps from 0 up to the minimum
     return next == speedMax ? this : withSpeedMax(next);
   }
 
   SetSys stepSpeedMin(int delta) {
-    final ceiling = speedMax > 0 ? speedMax : maxSpeedInput;
+    final ceiling = highestSpeedMin;
     final next = (speedMin + delta).clamp(0, ceiling);
     return next == speedMin ? this : withSpeedMin(next);
   }
@@ -262,7 +263,6 @@ class SetSys {
   final String appName;
   final String? laneRunPattern;
   final DetectScheduleMode detectScheduleMode;
-  final bool? measureCompute;
 
   /// What native needs, and only that.
   Map<String, Object?> toNativeJson() => {
@@ -285,7 +285,6 @@ class SetSys {
         // null is sent on purpose: it tells native to clear the override.
         'laneRunPattern': laneRunPattern,
         'detectScheduleMode': detectScheduleMode.wire,
-        'measureCompute': measureCompute,
       };
 
   /// What is saved on the device: the native fields plus Dart's own memory
@@ -326,7 +325,6 @@ class SetSys {
     String? appName,
     String? Function()? laneRunPattern,
     DetectScheduleMode? detectScheduleMode,
-    bool? Function()? measureCompute,
   }) =>
       SetSys(
         aiDetectCar: aiDetectCar ?? this.aiDetectCar,
@@ -354,7 +352,6 @@ class SetSys {
         appName: appName ?? this.appName,
         laneRunPattern: laneRunPattern != null ? laneRunPattern() : this.laneRunPattern,
         detectScheduleMode: detectScheduleMode ?? this.detectScheduleMode,
-        measureCompute: measureCompute != null ? measureCompute() : this.measureCompute,
       );
 
   static SettingsController<SetSys> controller() => SettingsController<SetSys>(

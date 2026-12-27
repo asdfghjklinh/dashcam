@@ -39,8 +39,8 @@ class SpeedAlertRow extends StatelessWidget {
         on: s.maxAlertOn,
         value: s.speedMax,
         fallback: s.defaultSpeedMax,
-        // Cannot be set below the minimum.
-        lowest: s.speedMin,
+        // Must be above the minimum.
+        lowest: s.lowestSpeedMax,
         highest: SetSys.maxSpeedInput,
         toggle: (s, on) => s.withMaxAlert(on),
         apply: (s, v) => s.withSpeedMax(v),
@@ -54,8 +54,8 @@ class SpeedAlertRow extends StatelessWidget {
         value: s.speedMin,
         fallback: s.defaultSpeedMin,
         lowest: 0,
-        // Cannot be set above an active maximum.
-        highest: s.speedMax > 0 ? s.speedMax : SetSys.maxSpeedInput,
+        // Must be below an active maximum.
+        highest: s.highestSpeedMin,
         toggle: (s, on) => s.withMinAlert(on),
         apply: (s, v) => s.withSpeedMin(v),
         step: (s, d) => s.stepSpeedMin(d),

@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../l10n/l10n.dart';
 import '../settings/set_app.dart';
 import '../settings/settings_controller.dart';
+import 'font_size_scaler.dart';
 
 /// CupertinoApp wired to [SetApp]: theme and language change instantly.
 class KitApp extends StatelessWidget {
@@ -38,12 +39,19 @@ class KitApp extends StatelessWidget {
           ...GlobalCupertinoLocalizations.delegates,
         ],
         home: home,
-        builder: overlay == null
-            ? null
-            : (context, child) => Stack(
-                  fit: StackFit.expand,
-                  children: [child!, overlay!],
-                ),
+        // Wraps every page, dialog and overlay, so font size applies at once.
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(
+              textScaler: OffsetTextScaler(media.textScaler, setApp.value.isFontSize.delta),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [child!, ?overlay],
+            ),
+          );
+        },
       ),
     );
   }
