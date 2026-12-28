@@ -13,6 +13,8 @@ abstract final class DashcamContract {
   static const startRecording = 'startRecording';
   static const stopRecording = 'stopRecording';
   static const dispose = 'dispose';
+  static const pausePreview = 'pausePreview';
+  static const resumePreview = 'resumePreview';
   static const getMicrophonePermission = 'getMicrophonePermission';
   static const requestMicrophonePermission = 'requestMicrophonePermission';
   static const openAppSettings = 'openAppSettings';
@@ -277,6 +279,11 @@ abstract interface class CameraBridge {
   Future<PreviewInfo> initializeCam(Map<String, Object?> settings);
   Future<void> applySettings(Map<String, Object?> settings);
 
+  /// Stops camera, detection, alerts, GPS and sensors. Native ignores it
+  /// while recording.
+  Future<void> pausePreview();
+  Future<void> resumePreview();
+
   /// Dart owns the file path. Returns whether sound is being recorded.
   Future<bool> startRecording(String path);
   Future<String> stopRecording();
@@ -343,6 +350,12 @@ class MethodChannelCameraBridge implements CameraBridge {
   @override
   Future<void> applySettings(Map<String, Object?> settings) =>
       _invoke(DashcamContract.applySettings, settings);
+
+  @override
+  Future<void> pausePreview() => _invoke(DashcamContract.pausePreview);
+
+  @override
+  Future<void> resumePreview() => _invoke(DashcamContract.resumePreview);
 
   @override
   Future<bool> startRecording(String path) async {

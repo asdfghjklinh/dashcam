@@ -86,6 +86,8 @@ class _DashcamRootState extends State<_DashcamRoot> {
   @override
   Widget build(BuildContext context) => AppShell(
         orientation: app.orientation,
+        // Home is always the first tab; elsewhere the camera can rest.
+        onTabChanged: (index) => app.dashcam.setHomeVisible(index == 0),
         tabs: [
           ShellTab(
             icon: CupertinoIcons.video_camera,

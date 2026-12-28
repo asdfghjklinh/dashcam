@@ -43,10 +43,14 @@ class AppShell extends StatefulWidget {
     required this.orientation,
     this.navBarOffset = 0,
     this.tabBarOffset = 0,
+    this.onTabChanged,
   });
 
   final List<ShellTab> tabs;
   final ValueNotifier<ViewOrientation> orientation;
+
+  /// Called when another tab is shown (not when the current one is tapped).
+  final ValueChanged<int>? onTabChanged;
 
   /// Added to the default heights.
   final double navBarOffset;
@@ -75,6 +79,7 @@ class _AppShellState extends State<AppShell> {
       _index = index;
       _visited.add(index);
     });
+    widget.onTabChanged?.call(index);
   }
 
   @override

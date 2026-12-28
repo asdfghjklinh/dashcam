@@ -74,6 +74,9 @@ class DashcamController extends ChangeNotifier {
   final Stopwatch _stopwatch = Stopwatch();
   Timer? _ticker;
   String _language = 'en';
+
+  /// The camera only needs to run while Home is shown (or while recording).
+  bool _homeVisible = true;
   Map<String, Object?> _sentSettings = const {};
 
   /// Native calls run one at a time, in order.
@@ -101,12 +104,40 @@ class DashcamController extends ChangeNotifier {
           _sentSettings = settings;
           status = DashcamStatus.ready;
           error = null;
+          // The user may have left Home while the camera was opening.
+          if (!_homeVisible) await bridge.pausePreview();
         } catch (_) {
           status = DashcamStatus.failed;
           rethrow;
         }
         notifyListeners();
       });
+
+  /// Call when the user leaves or returns to the Home tab.
+  Future<void> setHomeVisible(bool visible) {
+    if (_homeVisible == visible) return Future.value();
+    _homeVisible = visible;
+    if (!visible && !isRecording) _clearLiveData();
+    return _syncPreviewState();
+  }
+
+  /// Reads the latest state when its turn comes, so fast tab switching ends
+  /// up right.
+  Future<void> _syncPreviewState() => _enqueue(() async {
+        if (status != DashcamStatus.ready) return; // start() takes care of it
+        if (_homeVisible) {
+          await bridge.resumePreview();
+        } else {
+          await bridge.pausePreview(); // ignored by native while recording
+        }
+      });
+
+  /// Removes what would be stale once the sensors stop.
+  void _clearLiveData() {
+    _speedAlertTimer?.cancel();
+    speedAlert.value = null;
+    laneStatus.value = null;
+  }
 
   void setLanguage(String code) {
     _language = code;
@@ -230,6 +261,7 @@ class DashcamController extends ChangeNotifier {
 
   void _showSpeedAlert(SpeedAlert alert) {
     if (!setSys.value.speedAlert) return; // switched off while in flight
+    if (!_homeVisible && !isRecording) return; // arrived after pausing
     speedAlert.value = alert;
     _speedAlertTimer?.cancel();
     _speedAlertTimer = Timer(speedAlertDuration, () => speedAlert.value = null);
@@ -253,6 +285,10 @@ class DashcamController extends ChangeNotifier {
         const Duration(milliseconds: 200),
         (_) => elapsed.value = Duration(seconds: _stopwatch.elapsed.inSeconds),
       );
+    } else if (!_homeVisible) {
+      // Recording ended on another tab (e.g. native stopped it): rest now.
+      _clearLiveData();
+      _syncPreviewState();
     }
     notifyListeners();
   }

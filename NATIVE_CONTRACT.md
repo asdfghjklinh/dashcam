@@ -79,3 +79,9 @@ Event `onSpeedAlert`: `{type: "max"|"min", speed, limit, unit: "kmh"|"mph", soun
 Method `startComputeTune`, `cancelComputeTune` (không tham số).
 Event `onComputeTuneProgress`: `{state: "running"|"done"|"aborted"|"failed", percent, choice?, results?, reason?}`.
 Dart đọc `dashcam.lane.compute.v1.choice` và `.os` để biết đã thiết lập hay chưa.
+
+## Tạm dừng khi rời tab Home
+
+`pausePreview`, `resumePreview` (không tham số, trả `null`). Đang quay thì native bỏ qua
+`pausePreview`. `initializeCam` gọi lúc đang pause chỉ trả thông tin, không bật camera.
+`startRecording` lúc đang pause thì native tự resume.

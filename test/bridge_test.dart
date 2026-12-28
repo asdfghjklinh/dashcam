@@ -26,6 +26,18 @@ void main() {
     );
   });
 
+  test('pause and resume use the native method names', () async {
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    final bridge = MethodChannelCameraBridge();
+    await bridge.pausePreview();
+    await bridge.resumePreview();
+    expect(calls, ['pausePreview', 'resumePreview']);
+  });
+
   test('microphone permission values', () async {
     messenger.setMockMethodCallHandler(channel, (_) async => 'denied');
     expect(await MethodChannelCameraBridge().microphonePermission(),
