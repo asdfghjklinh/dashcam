@@ -13,6 +13,13 @@ final class VideoRecorder {
     private var isRecording = false
     private var startTimeStamp: CMTime?
 
+    /// Fragmented MP4: cứ `fragmentIntervalSeconds` (do lớp trên truyền vào, theo PerformanceMode) ghi một "mảnh" (moof) kèm chỉ mục
+    /// xuống file. Nếu app crash / hết pin / bị tắt đột ngột, file vẫn xem được tới mảnh cuối (mất tối đa chừng đó giây).
+    /// Không có: chỉ mục (moov) nằm ở CUỐI file nên file hỏng hoàn toàn.
+    /// Mảnh ĐẦU TIÊN ngắn hơn (iOS 17+) để sập nguồn ngay lúc mới bấm quay vẫn còn file xem được.
+    static let initFragmentIntervalSeconds = 1.0
+    static let defaultFragmentIntervalSeconds = 30.0     // Khi lớp trên không truyền
+
     func startRecording(
         outputURL: URL,
         orientation: AVCaptureVideoOrientation,
@@ -20,7 +27,8 @@ final class VideoRecorder {
         height: Int = 1920,
         bitrate: Int = 6_000_000,
         frameRate: Double = 30,
-        includeAudio: Bool = false
+        includeAudio: Bool = false,
+        fragmentIntervalSeconds: Double = VideoRecorder.defaultFragmentIntervalSeconds
     ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -29,6 +37,14 @@ final class VideoRecorder {
 
         do {
             assetWriter = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
+            // Khai báo quay video thành Fragmented MP4: lưu từng đoạn theo block fragmentIntervalSeconds giây
+            assetWriter?.movieFragmentInterval = CMTime(seconds: fragmentIntervalSeconds, preferredTimescale: 600)
+            if #available(iOS 17.0, *) {
+                assetWriter?.initialMovieFragmentInterval = CMTime(
+                    seconds: Self.initFragmentIntervalSeconds,
+                    preferredTimescale: 600
+                )
+            }
 
             let videoSettings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264,

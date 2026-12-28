@@ -370,3 +370,15 @@ Cỡ chữ (OverlayTextConfig, CameraMng/OverlayRenderer.swift): % của cạnh 
   Nếu 2 chữ cùng dòng cộng lại rộng hơn khung hình thì tự thu nhỏ để không chồng nhau.
   paddingPercent [5.0, 4.0, 3.0] theo small/medium/large: lề từ chữ tới mép khung hình (% cạnh ngắn), cùng mức thì cố định cho cả 4 góc
     => 4 điểm bắt đầu của 4 chữ tạo thành hình chữ nhật cân đối trong khung.
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+TẠM DỪNG / TIẾP TỤC KHI ĐỔI TAB + VIDEO CHỊU ĐƯỢC CRASH
+-------------------------------------------------------------------------------
+Method: pausePreview (rời tab Home) / resumePreview (quay lại Home).
+Đang quay: pausePreview bị bỏ qua; camera, nhận diện, GPS và cảnh báo tốc độ chạy tiếp ở mọi tab (hướng đã khoá).
+Chưa quay + pause: dừng camera (=> 2 model nhận diện + cảnh báo khoảng cách + cảnh báo tốc độ không còn frame để chạy), tắt GPS.
+  Cảm biến chuyển động (hướng máy) VẪN chạy => vẫn gửi onViewOrientationChanged để Dart xoay UI.
+  Tốc độ lấy từ GPS (CLLocation.speed), KHÔNG phải từ cảm biến chuyển động (cảm biến chỉ cho hướng máy, tốc độ quay, góc ngẩng).
+Resume: bật lại camera + GPS, cảnh báo tốc độ bắt đầu lại từ đầu. initializeCam lúc app về foreground khi đang pause KHÔNG bật camera.
+MP4 ghi theo mảnh (fragmented): chu kỳ theo performanceMode (VideoPolicy): powerSaving 20 s, normal 10 s (mặc định), performance 5 s;
+  hạ xuống nếu một mảnh vượt 32 MB RAM (bitrate cao); mảnh đầu tiên 1 s (iOS 17+). Sập nguồn mất tối đa chừng đó giây cuối.

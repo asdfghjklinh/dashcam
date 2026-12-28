@@ -53,6 +53,17 @@ final class MotionLocationProvider: NSObject, CLLocationManagerDelegate {
         locationManager.startUpdatingLocation()
     }
 
+    /// Bật / tắt riêng GPS (vận tốc, toạ độ). Tắt thì tốc độ về 0 và không còn hợp lệ; cảm biến chuyển động (hướng máy) vẫn chạy.
+    func setLocationActive(_ on: Bool) {
+        if on {
+            locationManager.startUpdatingLocation()
+        } else {
+            locationManager.stopUpdatingLocation()
+            speedKmh = 0
+            speedValid = false
+        }
+    }
+
     func stop() {
         motionManager.stopDeviceMotionUpdates()
         locationManager.stopUpdatingLocation()

@@ -118,6 +118,16 @@ enum VideoPolicy {
     static let powerSavingBitrateScale = 0.80
     static let normalBitrateScale = 0.90
     static let performanceBitrateScale = 1.0
+
+    // Chu kỳ ghi "mảnh" của MP4 (giây) = tối đa phần video mất khi sập nguồn đột ngột.
+    // Mỗi lần ghi mảnh chỉ tốn vài KB chỉ mục + một lượt ghi flash, nên 5 - 20 s gần như không tốn thêm pin / CPU;
+    // dài hơn 20 s lợi rất ít mà mất nhiều hơn và giữ nhiều dữ liệu mã hoá trong RAM hơn.
+    static let powerSavingFragmentSeconds = 20.0     // Ít lần đánh thức bộ nhớ nhất
+    static let normalFragmentSeconds = 10.0
+    static let performanceFragmentSeconds = 5.0      // Mất ít nhất
+    /// Trần RAM cho dữ liệu của một mảnh (byte): mảnh dài nhất = trần / bitrate (4K 18 Mbps -> ~14 s)
+    static let fragmentMemoryBudgetBytes = 32.0 * 1024 * 1024
+    static let minFragmentSeconds = 2.0
 }
 
 extension PerformanceMode {
@@ -127,6 +137,17 @@ extension PerformanceMode {
         case .normal:      return VideoPolicy.normalFps
         case .performance: return VideoPolicy.performanceFps
         }
+    }
+    /// Chu kỳ ghi mảnh MP4 theo chế độ, đã hạ nếu bitrate cao khiến một mảnh vượt trần RAM
+    func fragmentSeconds(bitrate: Int) -> Double {
+        let base: Double
+        switch self {
+        case .powerSaving: base = VideoPolicy.powerSavingFragmentSeconds
+        case .normal:      base = VideoPolicy.normalFragmentSeconds
+        case .performance: base = VideoPolicy.performanceFragmentSeconds
+        }
+        let memoryCap = VideoPolicy.fragmentMemoryBudgetBytes * 8.0 / Double(max(1, bitrate))
+        return max(VideoPolicy.minFragmentSeconds, min(base, memoryCap))
     }
     var videoBitrateScale: Double {
         switch self {

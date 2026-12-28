@@ -84,6 +84,13 @@ final class CameraSessionController: NSObject, AVCaptureVideoDataOutputSampleBuf
         }
     }
 
+    /// Tạm dừng camera (khi người dùng rời tab Home mà chưa quay). `start` để chạy lại.
+    func pause() {
+        sessionQueue.async { [session] in
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+
     /// Giải phóng khi Dart gọi dispose
     func shutdown() {
         observers.forEach { NotificationCenter.default.removeObserver($0) }

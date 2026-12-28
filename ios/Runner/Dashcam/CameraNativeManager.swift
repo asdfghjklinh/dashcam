@@ -70,6 +70,7 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     private let telemetry = Locked(TelemetryData())
 
     private var isRecording = false
+    private var isPaused = false            // Tạm dừng preview + nhận diện + cảnh báo (chỉ khi KHÔNG ghi hình)
     private var isStartingRecording = false
     private var recordingURL: URL?
 
@@ -201,7 +202,7 @@ final class CameraNativeManager: NSObject, FlutterTexture {
             }
             textureId = textureRegistry.register(self)
         }
-        camera.start { [weak self] in
+        let finish: () -> Void = { [weak self] in
             guard let self = self, self.textureId != -1 else {
                 return completion(.failure(DashcamError(.notInitialized, "Camera đã bị huỷ")))
             }
@@ -212,6 +213,30 @@ final class CameraNativeManager: NSObject, FlutterTexture {
             info["microphonePermission"] = MicrophonePermission.current
             completion(.success(info))
         }
+        // Đang tạm dừng (người dùng ở tab khác): chỉ trả thông tin, KHÔNG bật lại camera; resumePreview mới bật
+        if isPaused { return finish() }
+        camera.start(completion: finish)
+    }
+
+    // MARK: - Tạm dừng / tiếp tục (đổi tab)
+
+    /// Rời tab Home mà chưa quay: tắt camera, nhận diện, cảnh báo, GPS để đỡ nóng / tốn pin. Đang quay thì bỏ qua (vẫn quay tiếp).
+    func pausePreview() {
+        guard textureId != -1, !isRecording, !isStartingRecording, !isPaused else { return }
+        isPaused = true
+        camera.pause()
+        speedMonitor.reset()                 // Về lại Home thì cảnh báo tốc độ bắt đầu lại từ đầu
+        sensors.setLocationActive(false)     // Tắt GPS (=> hết cảnh báo tốc độ); motion vẫn chạy để Dart xoay UI theo máy
+        zLog("⏸ [CameraNativeManager] Tạm dừng preview + nhận diện")
+    }
+
+    /// Trở lại Home: bật lại camera + cảm biến; nhận diện / cảnh báo chạy lại theo từng frame
+    func resumePreview(completion: @escaping () -> Void) {
+        guard isPaused else { return completion() }
+        isPaused = false
+        sensors.setLocationActive(true)
+        camera.start(completion: completion)
+        zLog("▶️ [CameraNativeManager] Tiếp tục preview + nhận diện")
     }
 
     private func previewInfo() -> [String: Any] {
@@ -246,6 +271,7 @@ final class CameraNativeManager: NSObject, FlutterTexture {
             return completion(.failure(DashcamError(.alreadyRecording, "Đang ghi hình")))
         }
         isStartingRecording = true
+        if isPaused { resumePreview {} }          // Phòng khi Dart bấm quay lúc đang tạm dừng
 
         let wantsAudio = settings.recordAudio && MicrophonePermission.current == "granted"
         camera.prepareForRecording(wantsAudio: wantsAudio) { [weak self] hasAudio in
@@ -267,14 +293,16 @@ final class CameraNativeManager: NSObject, FlutterTexture {
         let mode = settings.performanceMode
         let lockedOrientation = orientation.lock()
 
+        let bitrate = Int(Double(output.bitrate) * mode.videoBitrateScale)
         let success = recorder.startRecording(
             outputURL: fileURL,
             orientation: lockedOrientation,
             width: output.width,
             height: output.height,
-            bitrate: Int(Double(output.bitrate) * mode.videoBitrateScale),
+            bitrate: bitrate,
             frameRate: mode.videoFps,
-            includeAudio: includeAudio
+            includeAudio: includeAudio,
+            fragmentIntervalSeconds: mode.fragmentSeconds(bitrate: bitrate)
         )
 
         guard success else {

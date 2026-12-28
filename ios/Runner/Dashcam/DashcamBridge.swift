@@ -14,6 +14,8 @@ enum DashcamContract {
 
     enum Method: String {
         case initializeCam, applySettings, startRecording, stopRecording, dispose
+        /// Rời / quay lại tab Home: pause tắt camera + nhận diện + cảnh báo (bỏ qua nếu đang quay); resume bật lại
+        case pausePreview, resumePreview
         case getMicrophonePermission, requestMicrophonePermission, openAppSettings
         /// Nút "Tự động thiết lập nhân CPU/GPU...": bắt đầu / huỷ đo; tiến trình về qua onComputeTuneProgress
         case startComputeTune, cancelComputeTune
@@ -133,6 +135,14 @@ final class DashcamRecorderPlugin: NSObject, FlutterPlugin {
         case .cancelComputeTune:
             ComputeAutoTuner.cancel()
             result(nil)
+
+        case .pausePreview:
+            manager?.pausePreview()
+            result(nil)
+
+        case .resumePreview:
+            guard let manager = manager else { return failNotInitialized(result) }
+            manager.resumePreview { result(nil) }
 
         case .dispose:
             manager?.dispose()
