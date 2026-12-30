@@ -8,7 +8,7 @@ Mọi con số dưới đây là giá trị đang dùng, có thể chỉnh nhưn
 -------------------------------------------------------------------------------
 1. TỔNG QUAN & NGUYÊN TẮC
 -------------------------------------------------------------------------------
-- Ghi video H.264 (High, auto level), MP4, luôn LƯU DỌC (frame camera luôn portrait); hướng
+- Ghi video H.264 (High, auto level) + AAC, container QuickTime .mov ghi theo mảnh, luôn LƯU DỌC (frame camera luôn portrait); hướng
   xem lại do metadata transform (xoay) của track video quyết định.
 - Overlay vẽ thẳng vào từng frame trước khi ghi (cùng thấy trên preview và trong file video).
 - Phải chạy được 3-5 giờ liên tục: tối ưu pin và nhiệt là yêu cầu quan trọng. Mọi model chỉ
@@ -380,5 +380,12 @@ Chưa quay + pause: dừng camera (=> 2 model nhận diện + cảnh báo khoả
   Cảm biến chuyển động (hướng máy) VẪN chạy => vẫn gửi onViewOrientationChanged để Dart xoay UI.
   Tốc độ lấy từ GPS (CLLocation.speed), KHÔNG phải từ cảm biến chuyển động (cảm biến chỉ cho hướng máy, tốc độ quay, góc ngẩng).
 Resume: bật lại camera + GPS, cảnh báo tốc độ bắt đầu lại từ đầu. initializeCam lúc app về foreground khi đang pause KHÔNG bật camera.
-MP4 ghi theo mảnh (fragmented): chu kỳ theo performanceMode (VideoPolicy): powerSaving 20 s, normal 10 s (mặc định), performance 5 s;
+File .mov ghi theo mảnh (fragmented): chu kỳ theo performanceMode (VideoPolicy): powerSaving 20 s, normal 10 s (mặc định), performance 5 s;
   hạ xuống nếu một mảnh vượt 32 MB RAM (bitrate cao); mảnh đầu tiên 1 s (iOS 17+). Sập nguồn mất tối đa chừng đó giây cuối.
+
+Cập nhật v32 (dựa trên v27): file ghi bằng container QuickTime (.mov; codec H.264 + AAC) thay vì .mp4 vì ghi mảnh bằng .mp4 của AVAssetWriter hay lỗi.
+Đường dẫn file do Dart đặt: nên dùng đuôi .mov. Đang quay luôn chặn iOS tự khoá màn hình (không có cờ).
+
+v36: gián đoạn ngắn khi đang quay (kéo Trung tâm thông báo / Control Center, micro bị chiếm) KHÔNG dừng quay. Dừng khi: camera lỗi thật (runtime error),
+app vào nền (didEnterBackground), hoặc gián đoạn camera kéo dài quá 10 s (CameraNativeManager.interruptionGraceSeconds).
+Phía Dart: đừng dừng quay khi AppLifecycleState.inactive; chỉ khi paused/detached (hoặc để native tự dừng).

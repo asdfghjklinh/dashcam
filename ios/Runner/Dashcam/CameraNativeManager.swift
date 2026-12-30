@@ -70,6 +70,8 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     private let telemetry = Locked(TelemetryData())
 
     private var isRecording = false
+    private var interruptionTimeout: DispatchWorkItem?     // Hết hạn thì dừng quay (gián đoạn quá lâu)
+    private var backgroundObserver: NSObjectProtocol?
     private var isPaused = false            // Tạm dừng preview + nhận diện + cảnh báo (chỉ khi KHÔNG ghi hình)
     private var isStartingRecording = false
     private var recordingURL: URL?
@@ -91,6 +93,15 @@ final class CameraNativeManager: NSObject, FlutterTexture {
         self.textureRegistry = textureRegistry
         super.init()
         wireModules()
+
+        // App vào nền (Home / chuyển app): camera không chạy nền được => đóng file kịp lúc. Kéo thông báo chỉ làm app "inactive", không vào đây.
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.isRecording else { return }
+            zLog("⚠️ [CameraNativeManager] App vào nền khi đang quay: đóng file")
+            self.finishRecordingAfterProblem()
+        }
 
         // Nhân CoreML cho model làn: dùng kết quả đã lưu (nếu iOS không đổi), nếu không thì ComputeAutoTuner sẽ đo khi cần
         ComputeAutoTuner.bootstrap()
@@ -227,7 +238,6 @@ final class CameraNativeManager: NSObject, FlutterTexture {
         camera.pause()
         speedMonitor.reset()                 // Về lại Home thì cảnh báo tốc độ bắt đầu lại từ đầu
         sensors.setLocationActive(false)     // Tắt GPS (=> hết cảnh báo tốc độ); motion vẫn chạy để Dart xoay UI theo máy
-        zLog("⏸ [CameraNativeManager] Tạm dừng preview + nhận diện")
     }
 
     /// Trở lại Home: bật lại camera + cảm biến; nhận diện / cảnh báo chạy lại theo từng frame
@@ -236,7 +246,6 @@ final class CameraNativeManager: NSObject, FlutterTexture {
         isPaused = false
         sensors.setLocationActive(true)
         camera.start(completion: completion)
-        zLog("▶️ [CameraNativeManager] Tiếp tục preview + nhận diện")
     }
 
     private func previewInfo() -> [String: Any] {
@@ -245,10 +254,34 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     }
 
     /// App vào nền, có cuộc gọi, lỗi camera...: đóng file đang ghi và báo Dart.
+    /// Quay vẫn tiếp tục khi chỉ bị gián đoạn ngắn (kéo Trung tâm thông báo / Control Center, micro bị chiếm...).
+    /// Chỉ dừng khi: camera lỗi thật, app vào nền (camera không chạy nền được), hoặc gián đoạn kéo dài quá `interruptionGraceSeconds`.
+    private static let interruptionGraceSeconds = 10.0
+
     private func handleSessionProblem(_ problem: CameraSessionProblem) {
-        if case .runtimeError(let message) = problem {
+        switch problem {
+        case .runtimeError(let message):
             onError?(DashcamError(.cameraUnavailable, message))
+            finishRecordingAfterProblem()
+
+        case .interrupted(let reason, let audioOnly):
+            guard isRecording, !audioOnly else { return }       // Mất tiếng tạm thời: vẫn quay hình
+            zLog("⚠️ [CameraNativeManager] Gián đoạn khi đang quay: \(reason); chờ tối đa \(Self.interruptionGraceSeconds)s")
+            interruptionTimeout?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.finishRecordingAfterProblem() }
+            interruptionTimeout = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.interruptionGraceSeconds, execute: work)
+
+        case .interruptionEnded:
+            interruptionTimeout?.cancel()
+            interruptionTimeout = nil
         }
+    }
+
+    /// Đóng file đang ghi (giữ phần đã quay) rồi báo Dart
+    private func finishRecordingAfterProblem() {
+        interruptionTimeout?.cancel()
+        interruptionTimeout = nil
         guard isRecording else { return }
 
         let task = UIApplication.shared.beginBackgroundTask(withName: "finishRecording")
@@ -312,10 +345,16 @@ final class CameraNativeManager: NSObject, FlutterTexture {
         }
 
         isRecording = true
+        setScreenAwake(true)
         recordingURL = fileURL
         orientation.markSent(lockedOrientation)      // Dart nhận qua kết quả trả về
         zLog("🎬 [CameraNativeManager] Bắt đầu ghi hình: \(fileURL.path), âm thanh: \(includeAudio)")
         return .success(["hasAudio": includeAudio, "viewOrientation": OrientationController.name(of: lockedOrientation)])
+    }
+
+    /// Đang quay thì luôn chặn iOS tự khoá màn hình (bắt buộc cho quay dài); dừng quay thì trả lại như cũ
+    private func setScreenAwake(_ on: Bool) {
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = on }
     }
 
     func stopRecording(completion: @escaping (Result<String, DashcamError>) -> Void) {
@@ -323,6 +362,7 @@ final class CameraNativeManager: NSObject, FlutterTexture {
             return completion(.failure(DashcamError(.notRecording, "Không có video đang ghi")))
         }
         isRecording = false
+        setScreenAwake(false)
         recordingURL = nil
         orientation.unlock()                   // UI theo lại hướng hiện tại
 
@@ -451,6 +491,8 @@ final class CameraNativeManager: NSObject, FlutterTexture {
     // MARK: - Huỷ
 
     func dispose() {
+        if let o = backgroundObserver { NotificationCenter.default.removeObserver(o); backgroundObserver = nil }
+        interruptionTimeout?.cancel()
         if isRecording { stopRecording { _ in } }
         statusLogger.stop()
         timestampTimer?.invalidate()

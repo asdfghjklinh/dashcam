@@ -6,7 +6,8 @@ import Foundation
 
 /// Sự cố của phiên camera (cuộc gọi, vào nền, lỗi camera...)
 enum CameraSessionProblem {
-    case interrupted
+    case interrupted(reason: String, audioOnly: Bool)   // audioOnly: chỉ micro bị app khác chiếm, camera vẫn chạy
+    case interruptionEnded                              // Phiên camera chạy lại sau gián đoạn
     case runtimeError(String)
 }
 
@@ -213,14 +214,23 @@ final class CameraSessionController: NSObject, AVCaptureVideoDataOutputSampleBuf
         }
 
         observers.forEach { NotificationCenter.default.removeObserver($0) }
-        let names: [Notification.Name] = [.AVCaptureSessionWasInterrupted, .AVCaptureSessionRuntimeError]
+        let names: [Notification.Name] = [.AVCaptureSessionWasInterrupted, .AVCaptureSessionInterruptionEnded, .AVCaptureSessionRuntimeError]
         observers = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: session, queue: .main) { [weak self] note in
                 if note.name == .AVCaptureSessionRuntimeError {
                     let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
                     self?.onProblem?(.runtimeError(error?.localizedDescription ?? "Lỗi camera"))
+                } else if note.name == .AVCaptureSessionInterruptionEnded {
+                    self?.onProblem?(.interruptionEnded)
                 } else {
-                    self?.onProblem?(.interrupted)
+                    var reason = "unknown"
+                    var audioOnly = false
+                    if let raw = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int,
+                       let r = AVCaptureSession.InterruptionReason(rawValue: raw) {
+                        reason = "\(r)(\(raw))"
+                        audioOnly = (r == .audioDeviceInUseByAnotherClient)
+                    }
+                    self?.onProblem?(.interrupted(reason: reason, audioOnly: audioOnly))
                 }
             }
         }

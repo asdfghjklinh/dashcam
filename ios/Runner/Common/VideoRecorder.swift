@@ -3,7 +3,9 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 
-/// Ghi video MP4 (H.264 + AAC tuỳ chọn) bằng AVAssetWriter. Luôn nhận frame buffer dọc; hướng xem lại do `transform` của track quyết định.
+/// Ghi video H.264 + AAC (tuỳ chọn) vào container QuickTime (.mov) ghi theo mảnh (fragmented) bằng AVAssetWriter.
+/// Dùng .mov thay vì .mp4 vì `movieFragmentInterval` + `fileType: .mp4` làm writer lỗi ngẫu nhiên (-11800 / -16341 / -11847) sau mốc cắt mảnh;
+/// .mov ổn định. Đổi sang MP4 sau này chỉ là đóng gói lại (remux), không mã hoá lại. Luôn nhận frame buffer dọc; hướng xem lại do `transform` của track quyết định.
 final class VideoRecorder {
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -13,7 +15,7 @@ final class VideoRecorder {
     private var isRecording = false
     private var startTimeStamp: CMTime?
 
-    /// Fragmented MP4: cứ `fragmentIntervalSeconds` (do lớp trên truyền vào, theo PerformanceMode) ghi một "mảnh" (moof) kèm chỉ mục
+    /// Fragmented .mov: cứ `fragmentIntervalSeconds` (do lớp trên truyền vào, theo PerformanceMode) ghi một "mảnh" (moof) kèm chỉ mục
     /// xuống file. Nếu app crash / hết pin / bị tắt đột ngột, file vẫn xem được tới mảnh cuối (mất tối đa chừng đó giây).
     /// Không có: chỉ mục (moov) nằm ở CUỐI file nên file hỏng hoàn toàn.
     /// Mảnh ĐẦU TIÊN ngắn hơn (iOS 17+) để sập nguồn ngay lúc mới bấm quay vẫn còn file xem được.
@@ -36,8 +38,8 @@ final class VideoRecorder {
         try? FileManager.default.removeItem(at: outputURL)
 
         do {
-            assetWriter = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
-            // Khai báo quay video thành Fragmented MP4: lưu từng đoạn theo block fragmentIntervalSeconds giây
+            assetWriter = try AVAssetWriter(outputURL: outputURL, fileType: .mov)      // Container QuickTime (xem ghi chú đầu class)
+            // Khai báo quay video thành Fragmented .mov: lưu từng đoạn theo block fragmentIntervalSeconds giây
             assetWriter?.movieFragmentInterval = CMTime(seconds: fragmentIntervalSeconds, preferredTimescale: 600)
             if #available(iOS 17.0, *) {
                 assetWriter?.initialMovieFragmentInterval = CMTime(
@@ -145,7 +147,7 @@ final class VideoRecorder {
 
         writer.finishWriting {
             let success = writer.status == .completed
-            zLog(success ? "✅ [VideoRecorder] Xuất file MP4 thành công!" : "❌ [VideoRecorder] Lỗi xuất file MP4")
+            zLog(success ? "✅ [VideoRecorder] Xuất file .mov thành công!" : "❌ [VideoRecorder] Lỗi xuất file .mov")
             completion(success)
         }
     }
