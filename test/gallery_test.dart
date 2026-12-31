@@ -66,6 +66,14 @@ void main() {
     expect(info.hasAudio, isTrue);
   });
 
+  test('reads the time behind any prefix, for both containers', () {
+    for (final name in ['My_App_20261230_231600_123.mov', '20261230_231600_123.MP4']) {
+      expect(VideoItem.timeFromName(name), DateTime(2026, 12, 30, 23, 16));
+      expect(RecordingStore.isVideo(name), isTrue);
+    }
+    expect(RecordingStore.isVideo('notes.txt'), isFalse);
+  });
+
   test('duration text', () {
     expect(formatDuration(const Duration(seconds: 7)), '0:07');
     expect(formatDuration(const Duration(hours: 1, minutes: 2, seconds: 3)), '1:02:03');
@@ -76,7 +84,7 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     final store = RecordingStore(documents: () async => root);
     final folder = await store.directory();
-    const done = '20261224_180000_000.mp4';
+    const done = 'Dashcam_20261224_180000_000.mov';
     const active = '20261224_181000_000.mp4';
     await File('${folder.path}/$done').writeAsString('v');
     await File('${folder.path}/$active').writeAsString('v');

@@ -35,7 +35,14 @@ class GalleryActions {
     }
     try {
       await SharePlus.instance.share(ShareParams(
-        files: [for (final item in items) XFile(item.path, mimeType: 'video/mp4')],
+        files: [
+          for (final item in items)
+            XFile(
+              item.path,
+              mimeType:
+                  item.name.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4',
+            ),
+        ],
         sharePositionOrigin: origin,
       ));
     } catch (error, stack) {

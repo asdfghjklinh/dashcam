@@ -29,7 +29,8 @@ class VideoItem {
         thumbnailPath: thumbnailPath,
       );
 
-  static final _stamp = RegExp(r'^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})');
+  /// The time at the end of the name, after any app name prefix.
+  static final _stamp = RegExp(r'(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_\d{3}\.\w+$');
 
   /// Reads the time out of RecordingStore.fileName(); null for other names.
   static DateTime? timeFromName(String name) {

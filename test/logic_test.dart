@@ -96,8 +96,11 @@ void main() {
   });
 
   test('recording names sort by time', () {
-    expect(RecordingStore.fileName(DateTime(2026, 12, 24, 0, 26, 5, 7)),
-        '20261224_002605_007.mp4');
+    final time = DateTime(2026, 12, 24, 0, 26, 5, 7);
+    expect(RecordingStore.fileName('Dashcam', time, extension: '.mov'),
+        'Dashcam_20261224_002605_007.mov');
+    expect(RecordingStore.fileName('../a/b', time, extension: '.mp4'),
+        '_a_b_20261224_002605_007.mp4');
   });
 
   test('font size adds two points either way', () {

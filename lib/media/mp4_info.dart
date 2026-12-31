@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Duration and audio presence, read straight from the MP4 header.
+/// Duration and audio presence, read straight from the file structure.
+/// Works for MP4 and QuickTime (.mov), including fragmented files.
 class VideoInfo {
   const VideoInfo({required this.duration, required this.hasAudio});
 
@@ -22,13 +24,32 @@ class VideoInfo {
   }
 }
 
-/// Reads only the `moov` box, so large videos cost almost nothing.
-/// null when the file is unfinished or damaged.
+class _Track {
+  int id = 0;
+  int scale = 0;
+
+  /// Time units covered so far: the header first, then each fragment.
+  int end = 0;
+  int defaultSampleDuration = 0;
+}
+
+class _Movie {
+  double headerSeconds = 0;
+  bool hasAudio = false;
+  final tracks = <int, _Track>{};
+}
+
+/// Reads only the `moov` and `moof` boxes, so large videos cost little.
+/// null when the file is unreadable. A recording cut off by a crash still
+/// gives the length of what was written.
 Future<VideoInfo?> readMp4Info(String path) async {
   RandomAccessFile? file;
   try {
     file = await File(path).open();
     final length = await file.length();
+    _Movie? movie;
+    // A fragment counts once the data after its header is known to be whole.
+    ByteData? pending;
     var offset = 0;
     while (offset + 8 <= length) {
       await file.setPosition(offset);
@@ -41,52 +62,156 @@ Future<VideoInfo?> readMp4Info(String path) async {
       } else if (size == 0) {
         size = length - offset; // runs to the end of the file
       }
-      if (size < headerSize || offset + size > length) return null;
-      if (_type(head, 4) == 'moov') {
+      // A cut-off last box: keep what was read before it.
+      if (size < headerSize || offset + size > length) break;
+
+      if (pending != null) {
+        _parseFragment(pending, movie!);
+        pending = null;
+      }
+      final type = _type(head, 4);
+      if (type == 'moov' || (type == 'moof' && movie != null)) {
         await file.setPosition(offset + headerSize);
-        return _parseMovie(ByteData.sublistView(await file.read(size - headerSize)));
+        final body = ByteData.sublistView(await file.read(size - headerSize));
+        if (type == 'moov') {
+          movie = _parseMovie(body);
+        } else {
+          pending = body;
+        }
       }
       offset += size;
     }
-    return null;
+    // The file ends exactly after a fragment header.
+    if (pending != null && offset == length) _parseFragment(pending, movie!);
+    return movie == null ? null : _result(movie);
   } on FileSystemException {
     return null;
   } on RangeError {
-    return null; // truncated box
+    return null; // damaged box
   } finally {
     await file?.close();
   }
 }
 
-VideoInfo? _parseMovie(ByteData movie) {
-  Duration? duration;
-  var hasAudio = false;
-
-  void walk(int start, int end) {
-    var offset = start;
-    while (offset + 8 <= end) {
-      final size = movie.getUint32(offset);
-      if (size < 8 || offset + size > end) return;
-      final body = offset + 8;
-      switch (_type(movie, offset + 4)) {
-        case 'mvhd':
-          final long = movie.getUint8(body) == 1; // version 1 uses 64-bit times
-          final scale = movie.getUint32(body + (long ? 20 : 12));
-          final units = long ? movie.getUint64(body + 24) : movie.getUint32(body + 16);
-          if (scale > 0) duration = Duration(milliseconds: units * 1000 ~/ scale);
-        case 'hdlr':
-          if (_type(movie, body + 8) == 'soun') hasAudio = true;
-        case 'trak' || 'mdia':
-          walk(body, offset + size);
-      }
-      offset += size;
-    }
+VideoInfo? _result(_Movie movie) {
+  var seconds = movie.headerSeconds;
+  for (final track in movie.tracks.values) {
+    if (track.scale > 0) seconds = math.max(seconds, track.end / track.scale);
   }
+  if (seconds <= 0) return null;
+  return VideoInfo(
+    duration: Duration(milliseconds: (seconds * 1000).floor()),
+    hasAudio: movie.hasAudio,
+  );
+}
 
-  walk(0, movie.lengthInBytes);
-  final found = duration;
-  if (found == null || found == Duration.zero) return null;
-  return VideoInfo(duration: found, hasAudio: hasAudio);
+/// Calls [visit] for each box between [start] and [end].
+void _boxes(ByteData data, int start, int end,
+    void Function(String type, int body, int boxEnd) visit) {
+  var offset = start;
+  while (offset + 8 <= end) {
+    final size = data.getUint32(offset);
+    if (size < 8 || offset + size > end) return;
+    visit(_type(data, offset + 4), offset + 8, offset + size);
+    offset += size;
+  }
+}
+
+_Movie _parseMovie(ByteData data) {
+  final movie = _Movie();
+  final defaults = <int, int>{};
+
+  _boxes(data, 0, data.lengthInBytes, (type, body, end) {
+    switch (type) {
+      case 'mvhd':
+        final (scale, units) = _times(data, body);
+        if (scale > 0) movie.headerSeconds = units / scale;
+      case 'trak':
+        final track = _Track();
+        _boxes(data, body, end, (type, body, end) {
+          if (type == 'tkhd') {
+            track.id = data.getUint32(body + (data.getUint8(body) == 1 ? 20 : 12));
+          } else if (type == 'mdia') {
+            _boxes(data, body, end, (type, body, _) {
+              if (type == 'mdhd') {
+                final (scale, units) = _times(data, body);
+                track
+                  ..scale = scale
+                  ..end = units;
+              } else if (type == 'hdlr' && _type(data, body + 8) == 'soun') {
+                movie.hasAudio = true;
+              }
+            });
+          }
+        });
+        movie.tracks[track.id] = track;
+      case 'mvex':
+        _boxes(data, body, end, (type, body, _) {
+          if (type == 'trex') defaults[data.getUint32(body + 4)] = data.getUint32(body + 12);
+        });
+    }
+  });
+
+  for (final track in movie.tracks.values) {
+    track.defaultSampleDuration = defaults[track.id] ?? 0;
+  }
+  return movie;
+}
+
+/// Version, time scale and duration of an `mvhd` or `mdhd` box.
+(int, int) _times(ByteData data, int body) {
+  final long = data.getUint8(body) == 1; // version 1 uses 64-bit times
+  final scale = data.getUint32(body + (long ? 20 : 12));
+  final units = long ? data.getUint64(body + 24) : data.getUint32(body + 16);
+  // All ones means "unknown".
+  return (scale, units == (long ? -1 : 0xFFFFFFFF) ? 0 : units);
+}
+
+/// Adds the length of one movie fragment to its tracks.
+void _parseFragment(ByteData data, _Movie movie) {
+  _boxes(data, 0, data.lengthInBytes, (type, body, end) {
+    if (type != 'traf') return;
+    _Track? track;
+    var sampleDuration = 0;
+    int? start;
+    var length = 0;
+
+    _boxes(data, body, end, (type, body, _) {
+      final flags = data.getUint32(body) & 0xFFFFFF;
+      switch (type) {
+        case 'tfhd':
+          track = movie.tracks[data.getUint32(body + 4)];
+          sampleDuration = track?.defaultSampleDuration ?? 0;
+          if (flags & 0x08 != 0) {
+            var at = body + 8;
+            if (flags & 0x01 != 0) at += 8; // base data offset
+            if (flags & 0x02 != 0) at += 4; // sample description index
+            sampleDuration = data.getUint32(at);
+          }
+        case 'tfdt':
+          start = data.getUint8(body) == 1 ? data.getUint64(body + 4) : data.getUint32(body + 4);
+        case 'trun':
+          final count = data.getUint32(body + 4);
+          if (flags & 0x100 == 0) {
+            length += count * sampleDuration;
+            return;
+          }
+          var at = body + 8;
+          if (flags & 0x001 != 0) at += 4; // data offset
+          if (flags & 0x004 != 0) at += 4; // first sample flags
+          var stride = 4; // duration, then the optional fields
+          for (final bit in const [0x200, 0x400, 0x800]) {
+            if (flags & bit != 0) stride += 4;
+          }
+          for (var i = 0; i < count; i++) {
+            length += data.getUint32(at + i * stride);
+          }
+      }
+    });
+
+    final found = track;
+    if (found != null) found.end = (start ?? found.end) + length;
+  });
 }
 
 String _type(ByteData data, int offset) =>

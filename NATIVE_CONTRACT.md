@@ -85,3 +85,8 @@ Dart đọc `dashcam.lane.compute.v1.choice` và `.os` để biết đã thiết
 `pausePreview`, `resumePreview` (không tham số, trả `null`). Đang quay thì native bỏ qua
 `pausePreview`. `initializeCam` gọi lúc đang pause chỉ trả thông tin, không bật camera.
 `startRecording` lúc đang pause thì native tự resume.
+
+## File video
+
+`startRecording {path}`: Dart đặt tên `<appName>_yyyyMMdd_HHmmss_mmm.mov` (iOS, QuickTime
+fragmented, H.264 + AAC) hoặc `.mp4` (Android). Native ghi đúng vào đường dẫn đó.

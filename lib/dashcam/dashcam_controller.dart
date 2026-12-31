@@ -172,7 +172,7 @@ class DashcamController extends ChangeNotifier {
           _setRecording(false);
         }
       } else {
-        final path = await recordings.newPath();
+        final path = await recordings.newPath(setSys.value.appName);
         activeRecordingPath = path;
         try {
           hasAudio = await bridge.startRecording(path);

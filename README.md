@@ -49,7 +49,7 @@ phải được thêm vào target Runner bằng Xcode (Add Files to "Runner").
 
 Thư viện làm hoàn toàn ở Dart, không cần code native riêng. Ảnh thu nhỏ tạo bằng
 `fc_native_video_thumbnail`, lưu ở `Documents/Recordings/.thumbnails/`; thời lượng và âm thanh
-đọc từ header MP4. Phát video dùng `video_player`, chia sẻ dùng `share_plus`.
+đọc từ cấu trúc file MP4/MOV (kể cả ghi theo mảnh). Phát video dùng `video_player`, chia sẻ dùng `share_plus`.
 
 ## Android – `AndroidManifest.xml`
 

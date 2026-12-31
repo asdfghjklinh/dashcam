@@ -40,19 +40,19 @@ class ContentPage extends StatelessWidget {
         ],
       );
 
-  Widget _header(BuildContext context) => SizedBox(
-        height: 52,
-        child: Row(
-          children: [
-            Semantics(
-              button: true,
-              label: context.tr('common.back'),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).maybePop(),
-                child: SizedBox(
+  /// The whole bar goes back: the chevron and the title.
+  Widget _header(BuildContext context) => Semantics(
+        button: true,
+        label: context.tr('common.back'),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).maybePop(),
+          child: SizedBox(
+            height: 52,
+            child: Row(
+              children: [
+                SizedBox(
                   width: _titleInset,
-                  height: 52,
                   child: Padding(
                     padding: const EdgeInsets.only(left: kSectionMargin + kRowPadding),
                     child: Align(
@@ -65,20 +65,20 @@ class ContentPage extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: kSectionMargin),
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: kSectionMargin),
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       );
 }
