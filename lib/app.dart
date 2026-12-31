@@ -34,7 +34,7 @@ class DashcamApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => KitApp(
-        title: 'Dashcam',
+        title: 'aDashcam',
         setApp: setApp,
         strings: appStrings,
         overlay: SpeedAlertOverlay(alert: dashcam.speedAlert, orientation: orientation),

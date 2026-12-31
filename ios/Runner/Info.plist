@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Dashcam</string>
+	<string>aDashcam</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>dashcam</string>
+	<string>aDashcam</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -66,25 +66,17 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-
-    <!-- Cấp quyền Camera cho Dashcam -->
-    <key>NSCameraUsageDescription</key>
-    <string>Ứng dụng cần truy cập Camera để ghi hình hành trình và nhận diện khoảng cách xe phía trước.</string>
-
-    <!-- Cấp quyền Microphone cho Video -->
-    <key>NSMicrophoneUsageDescription</key>
-    <string>Ứng dụng cần truy cập Micro để thu âm thanh video hành trình.</string>
-
-    <!-- Cấp quyền GPS -->
-    <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Ứng dụng cần GPS để tính tốc độ xe và khoảng cách di chuyển.</string>
-    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>Ứng dụng cần GPS để theo dõi hành trình ngay cả khi ứng dụng chạy nền.</string>
-
-    <!-- Cấp quyền lưu vào Bộ nhớ Ảnh -->
-    <key>NSPhotoLibraryUsageDescription</key>
-    <string>Ứng dụng cần quyền truy cập Thư viện ảnh để lưu video Dashcam.</string>
-    <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>Ứng dụng cần quyền lưu video Dashcam vào Thư viện ảnh.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ứng dụng cần truy cập Camera để ghi hình hành trình và nhận diện khoảng cách xe phía trước.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ứng dụng cần truy cập Micro để thu âm thanh video hành trình.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Ứng dụng cần GPS để tính tốc độ xe và khoảng cách di chuyển.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Ứng dụng cần GPS để theo dõi hành trình ngay cả khi ứng dụng chạy nền.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ứng dụng cần quyền truy cập Thư viện ảnh để lưu video Dashcam.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Ứng dụng cần quyền lưu video Dashcam vào Thư viện ảnh.</string>
 </dict>
 </plist>

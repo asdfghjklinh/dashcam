@@ -80,7 +80,7 @@ class SetSys {
     this.performanceMode = PerformanceMode.normal,
     this.speedUnit = SpeedUnit.kmh,
     this.recordAudio = true,
-    this.appName = 'Dashcam',
+    this.appName = 'aDashcam',
     this.laneRunPattern,
     this.detectScheduleMode = DetectScheduleMode.staggered,
   });

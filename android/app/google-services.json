@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "428125883645",
+    "project_id": "adashcam",
+    "storage_bucket": "adashcam.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:428125883645:android:ee5e31ccd0cbd572654294",
+        "android_client_info": {
+          "package_name": "com.app.dashcam"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCz4V9BPJIoiqNoZ7Z0UEUjYIiG_jboeoA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:428125883645:android:3ec85f90e46a812b654294",
+        "android_client_info": {
+          "package_name": "hnit.nvh.aDashcam"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCz4V9BPJIoiqNoZ7Z0UEUjYIiG_jboeoA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

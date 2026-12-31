@@ -9,7 +9,7 @@ import UIKit
 
 /// Số liệu hiển thị trên video (góc chữ + khung xe). Renderer chỉ biết struct này.
 struct TelemetryData {
-    var appName: String = "Dashcam"
+    var appName: String = "aDashcam"
     var timestampString: String = ""
     var speedKmh: Double = 0.0
     var speedUnit: String = "kmh"

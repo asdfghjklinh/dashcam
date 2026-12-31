@@ -45,7 +45,7 @@ class RecordingStore {
     final safe = appName
         .replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1f]'), '_')
         .replaceAll(RegExp(r'^[.\s]+|\s+$'), '');
-    return '${safe.isEmpty ? 'Dashcam' : safe}_'
+    return '${safe.isEmpty ? 'aDashcam' : safe}_'
         '${t.year}${pad(t.month)}${pad(t.day)}_'
         '${pad(t.hour)}${pad(t.minute)}${pad(t.second)}_${pad(t.millisecond, 3)}'
         '${extension ?? recordingExtension}';
