@@ -35,7 +35,7 @@ Dart tự thêm `NOT_IMPLEMENTED`, `UNKNOWN`. Câu hiển thị nằm ở `strin
 | `onSafetyAlert` | `{reason: "distance"\|"ttc", distance, unit: "m"\|"ft", laneConfidence}` |
 | `onLaneStatus` | `{enabled, trusted, confidence, minConfidence, source}` |
 | `onPreviewChanged` | như kết quả `initializeCam` |
-| `onRecordingStateChanged` | `{isRecording, path?}` (chỉ khi native tự dừng) |
+| `onRecordingStateChanged` | `{isRecording, path?, reason?}` (chỉ khi native tự dừng; `reason`: `background`, `audio_in_use`, `camera_in_use`, `system_pressure`, `camera_error`, `interrupted`, chỉ dùng cho analytics) |
 | `onError` | `{code, message}` |
 | `onViewOrientationChanged` | `{orientation: "portraitUp"\|"landscapeLeft"\|"landscapeRight"}`, chỉ khi UI cần đổi |
 

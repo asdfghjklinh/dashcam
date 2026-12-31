@@ -97,8 +97,8 @@ void main() {
 
   test('recording names sort by time', () {
     final time = DateTime(2026, 12, 24, 0, 26, 5, 7);
-    expect(RecordingStore.fileName('Dashcam', time, extension: '.mov'),
-        'Dashcam_20261224_002605_007.mov');
+    expect(RecordingStore.fileName('aDashcam', time, extension: '.mov'),
+        'aDashcam_20261224_002605_007.mov');
     expect(RecordingStore.fileName('../a/b', time, extension: '.mp4'),
         '_a_b_20261224_002605_007.mp4');
   });

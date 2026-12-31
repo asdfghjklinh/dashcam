@@ -1,7 +1,9 @@
-# Dashcam – tầng Dart
+# aDashcam – tầng Dart
 
 ```
+packages/app_kit_firebase/  Firebase Analytics cho app_kit (dùng lại được)
 packages/app_kit/        dùng lại cho app khác
+  analytics/             giao diện Analytics (không phụ thuộc SDK nào)
   settings/              SettingsController, SetApp, WireEnum
   orientation/           cảm biến, OrientedBox, OrientedGlyph
   shell/                 AppShell (appbar, content, tabbar)
@@ -62,3 +64,36 @@ Android cần thêm quyền `CAMERA` và `RECORD_AUDIO`.
 
 - Chiều cao thanh: `AppShell(navBarOffset: 8, tabBarOffset: 6)`
 - Vị trí đồng hồ / nút quay: `HomeTab(timerTopOffset: 48, recordBottomOffset: 24)`
+
+## Firebase Analytics
+
+Cấu hình (iOS):
+
+1. Firebase console: tạo project (bật Google Analytics), thêm app iOS đúng Bundle ID.
+2. Tải `GoogleService-Info.plist`, kéo vào target Runner bằng Xcode. Không cần sửa AppDelegate.
+3. Deployment target iOS 15.0 trở lên.
+4. `Info.plist`: tắt ghi màn hình tự động (app Flutter chỉ có một view controller):
+   `<key>FirebaseAutomaticScreenReportingEnabled</key><false/>`
+5. Xem trực tiếp trong DebugView: thêm launch argument `-FIRDebugEnabled` trong scheme.
+
+Thiếu file cấu hình thì app vẫn chạy, chỉ không gửi gì.
+
+| Sự kiện | Tham số chính |
+|---|---|
+| `record_start` | resolution, perf_mode, car_level, lane_level, audio_requested, has_audio, road_type, speed_alert |
+| `record_end` | end_reason, file_ok, duration_s, size_mb, width, height, fps, has_audio, distance_alerts, speed_alerts, cài đặt lúc quay |
+| `record_error` | stage (start/stop/file), code |
+| `camera_error` | stage (init/native/other), code |
+| `mic_permission` | result |
+| `compute_tune` | state, choice |
+| `video_share`, `video_delete` | count, failed |
+| `screen_view` | home, gallery, premium, settings, debug |
+
+`end_reason`: `user`, `background`, `interrupted`, `camera_error`, `stop_failed`, `app_closed`
+(app bị tắt/crash/hết pin, gửi ở lần mở sau), hoặc giá trị native gửi.
+
+Cài mới: Firebase tự ghi `first_open`. Gỡ app: `app_remove` chỉ có trên Android.
+
+Để dùng tham số trong báo cáo, đăng ký ở Analytics → Custom definitions
+(chữ: end_reason, resolution, perf_mode, code, stage; số: duration_s, fps, size_mb).
+

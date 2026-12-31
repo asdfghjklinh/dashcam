@@ -1,6 +1,7 @@
 /// Public API of app_kit. Nothing here knows about dashcams.
 library;
 
+export 'src/analytics/analytics.dart';
 export 'src/app/font_size_scaler.dart';
 export 'src/app/kit_app.dart';
 export 'src/l10n/l10n.dart';

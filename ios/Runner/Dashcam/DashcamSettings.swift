@@ -49,7 +49,7 @@ struct DashcamRuntimeSettings {
     var resolution: Resolution = .p720
     var recordAudio = true
     var orientation: OrientationMode = .auto
-    var appName = "Dashcam"
+    var appName = "aDashcam"
     var isMetric = true                 // speedUnit "mph" -> false
     var roadType: RoadType = .street
     var soundDistanceAlert = true

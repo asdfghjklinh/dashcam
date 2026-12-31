@@ -2,16 +2,34 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Duration and audio presence, read straight from the file structure.
+/// Duration, audio presence, picture size and frame rate, read straight from the file structure.
 /// Works for MP4 and QuickTime (.mov), including fragmented files.
 class VideoInfo {
-  const VideoInfo({required this.duration, required this.hasAudio});
+  const VideoInfo({
+    required this.duration,
+    required this.hasAudio,
+    this.width,
+    this.height,
+    this.frameRate,
+  });
 
   final Duration duration;
   final bool hasAudio;
 
-  Map<String, Object?> toJson() =>
-      {'durationMs': duration.inMilliseconds, 'hasAudio': hasAudio};
+  /// As stored in the file. null when unknown.
+  final int? width;
+  final int? height;
+
+  /// Average frames per second actually written.
+  final double? frameRate;
+
+  Map<String, Object?> toJson() => {
+        'durationMs': duration.inMilliseconds,
+        'hasAudio': hasAudio,
+        'width': width,
+        'height': height,
+        'frameRate': frameRate,
+      };
 
   static VideoInfo? fromMap(Object? raw) {
     if (raw is! Map) return null;
@@ -20,6 +38,9 @@ class VideoInfo {
     return VideoInfo(
       duration: Duration(milliseconds: ms.toInt()),
       hasAudio: raw['hasAudio'] == true,
+      width: (raw['width'] as num?)?.toInt(),
+      height: (raw['height'] as num?)?.toInt(),
+      frameRate: (raw['frameRate'] as num?)?.toDouble(),
     );
   }
 }
@@ -31,6 +52,11 @@ class _Track {
   /// Time units covered so far: the header first, then each fragment.
   int end = 0;
   int defaultSampleDuration = 0;
+
+  bool isVideo = false;
+  int width = 0;
+  int height = 0;
+  int samples = 0;
 }
 
 class _Movie {
@@ -99,9 +125,15 @@ VideoInfo? _result(_Movie movie) {
     if (track.scale > 0) seconds = math.max(seconds, track.end / track.scale);
   }
   if (seconds <= 0) return null;
+  final video = movie.tracks.values.where((t) => t.isVideo).firstOrNull;
   return VideoInfo(
     duration: Duration(milliseconds: (seconds * 1000).floor()),
     hasAudio: movie.hasAudio,
+    width: video == null || video.width == 0 ? null : video.width,
+    height: video == null || video.height == 0 ? null : video.height,
+    frameRate: video == null || video.samples == 0 || video.scale == 0 || video.end == 0
+        ? null
+        : video.samples * video.scale / video.end,
   );
 }
 
@@ -130,16 +162,32 @@ _Movie _parseMovie(ByteData data) {
         final track = _Track();
         _boxes(data, body, end, (type, body, end) {
           if (type == 'tkhd') {
-            track.id = data.getUint32(body + (data.getUint8(body) == 1 ? 20 : 12));
+            final long = data.getUint8(body) == 1;
+            track.id = data.getUint32(body + (long ? 20 : 12));
+            // 16.16 fixed point, so the upper half is the whole number.
+            if (end - body >= (long ? 96 : 84)) {
+              track
+                ..width = data.getUint16(body + (long ? 88 : 76))
+                ..height = data.getUint16(body + (long ? 92 : 80));
+            }
           } else if (type == 'mdia') {
-            _boxes(data, body, end, (type, body, _) {
+            _boxes(data, body, end, (type, body, end) {
               if (type == 'mdhd') {
                 final (scale, units) = _times(data, body);
                 track
                   ..scale = scale
                   ..end = units;
-              } else if (type == 'hdlr' && _type(data, body + 8) == 'soun') {
-                movie.hasAudio = true;
+              } else if (type == 'hdlr') {
+                final handler = _type(data, body + 8);
+                if (handler == 'soun') movie.hasAudio = true;
+                if (handler == 'vide') track.isVideo = true;
+              } else if (type == 'minf') {
+                _boxes(data, body, end, (type, body, end) {
+                  if (type != 'stbl') return;
+                  _boxes(data, body, end, (type, body, _) {
+                    if (type == 'stsz') track.samples = data.getUint32(body + 8);
+                  });
+                });
               }
             });
           }
@@ -175,6 +223,7 @@ void _parseFragment(ByteData data, _Movie movie) {
     var sampleDuration = 0;
     int? start;
     var length = 0;
+    var samples = 0;
 
     _boxes(data, body, end, (type, body, _) {
       final flags = data.getUint32(body) & 0xFFFFFF;
@@ -192,6 +241,7 @@ void _parseFragment(ByteData data, _Movie movie) {
           start = data.getUint8(body) == 1 ? data.getUint64(body + 4) : data.getUint32(body + 4);
         case 'trun':
           final count = data.getUint32(body + 4);
+          samples += count;
           if (flags & 0x100 == 0) {
             length += count * sampleDuration;
             return;
@@ -210,7 +260,11 @@ void _parseFragment(ByteData data, _Movie movie) {
     });
 
     final found = track;
-    if (found != null) found.end = (start ?? found.end) + length;
+    if (found != null) {
+      found
+        ..end = (start ?? found.end) + length
+        ..samples += samples;
+    }
   });
 }
 

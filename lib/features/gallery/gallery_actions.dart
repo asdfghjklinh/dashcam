@@ -34,6 +34,7 @@ class GalleryActions {
       );
     }
     try {
+      Analytics.instance.logEvent('video_share', {'count': items.length});
       await SharePlus.instance.share(ShareParams(
         files: [
           for (final item in items)
@@ -65,6 +66,8 @@ class GalleryActions {
       if (!choice.confirmed) return false;
       if (choice.dontAskAgain) await prefs.update((p) => p.copyWith(confirmDelete: false));
     }
-    return await library.delete(items) == 0;
+    final failed = await library.delete(items);
+    Analytics.instance.logEvent('video_delete', {'count': items.length, 'failed': failed});
+    return failed == 0;
   }
 }

@@ -84,7 +84,7 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     final store = RecordingStore(documents: () async => root);
     final folder = await store.directory();
-    const done = 'Dashcam_20261224_180000_000.mov';
+    const done = 'aDashcam_20261224_180000_000.mov';
     const active = '20261224_181000_000.mp4';
     await File('${folder.path}/$done').writeAsString('v');
     await File('${folder.path}/$active').writeAsString('v');

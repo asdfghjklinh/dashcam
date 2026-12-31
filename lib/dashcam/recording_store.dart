@@ -38,7 +38,7 @@ class RecordingStore {
     return '${folder.path}/${fileName(appName, time ?? DateTime.now())}';
   }
 
-  /// Dashcam_20261230_231600_123.mov
+  /// aDashcam_20261230_231600_123.mov
   static String fileName(String appName, DateTime t, {String? extension}) {
     String pad(int n, [int width = 2]) => n.toString().padLeft(width, '0');
     // No path separators or reserved characters, and no hidden files.

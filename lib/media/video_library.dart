@@ -9,8 +9,8 @@ import 'video_item.dart';
 
 /// The videos on disk, with cached thumbnails and durations next to them:
 ///
-///     Recordings/Dashcam_20261230_231600_000.mov
-///     Recordings/.thumbnails/Dashcam_20261230_231600_000.mov.jpg  (+ .json)
+///     Recordings/aDashcam_20261230_231600_000.mov
+///     Recordings/.thumbnails/aDashcam_20261230_231600_000.mov.jpg  (+ .json)
 class VideoLibrary extends ChangeNotifier {
   VideoLibrary({
     required this.store,

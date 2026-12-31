@@ -251,9 +251,12 @@ final class PreviewChanged extends CameraEvent {
 
 /// Sent when native starts/stops by itself (interruption, runtime error).
 final class RecordingChanged extends CameraEvent {
-  const RecordingChanged(this.isRecording, {this.path});
+  const RecordingChanged(this.isRecording, {this.path, this.reason});
   final bool isRecording;
   final String? path;
+
+  /// Why native stopped, if it says (see NATIVE_CONTRACT.md).
+  final String? reason;
 }
 
 /// The orientation native uses for the video overlay; the UI must match it.
@@ -405,7 +408,11 @@ class MethodChannelCameraBridge implements CameraBridge {
       case DashcamContract.onPreviewChanged:
         _events.add(PreviewChanged(PreviewInfo.fromMap(map)));
       case DashcamContract.onRecordingStateChanged:
-        _events.add(RecordingChanged(map['isRecording'] == true, path: map['path'] as String?));
+        _events.add(RecordingChanged(
+          map['isRecording'] == true,
+          path: map['path'] as String?,
+          reason: map['reason'] as String?,
+        ));
       case DashcamContract.onError:
         _events.add(CameraFailure(DashcamException(
           DashcamErrorCode.fromWire(map['code']),

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'alert_player.dart';
 import 'camera_bridge.dart';
 import 'compute_choice.dart';
+import 'dashcam_analytics.dart';
 import 'recording_store.dart';
 import 'set_sys.dart';
 
@@ -20,6 +21,7 @@ class DashcamController extends ChangeNotifier {
     required this.setApp,
     required this.setSys,
     Future<SavedCompute?> Function() savedComputeReader = readSavedCompute,
+    this.analytics,
   }) : _readSavedCompute = savedComputeReader {
     refreshComputeChoice();
     _events = bridge.events.listen(_onEvent);
@@ -32,6 +34,9 @@ class DashcamController extends ChangeNotifier {
   final RecordingStore recordings;
   final SettingsController<SetApp> setApp;
   final SettingsController<SetSys> setSys;
+
+  /// null in tests that do not care.
+  final DashcamAnalytics? analytics;
 
   DashcamStatus status = DashcamStatus.starting;
   PreviewInfo? preview;
@@ -82,9 +87,10 @@ class DashcamController extends ChangeNotifier {
   /// Native calls run one at a time, in order.
   Future<void> _queue = Future.value();
 
-  Future<void> _enqueue(Future<void> Function() job) =>
+  Future<void> _enqueue(Future<void> Function() job, [String stage = 'other']) =>
       _queue = _queue.then((_) => job()).catchError((Object e, StackTrace stack) {
         error = e is DashcamException ? e.code : DashcamErrorCode.unknown;
+        analytics?.cameraError(stage, error!.wire);
         FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack));
         notifyListeners();
       });
@@ -111,7 +117,10 @@ class DashcamController extends ChangeNotifier {
           rethrow;
         }
         notifyListeners();
-      });
+      }, 'init');
+
+  /// Call when the app is no longer on screen.
+  void appHidden() => analytics?.appHidden();
 
   /// Call when the user leaves or returns to the Home tab.
   Future<void> setHomeVisible(bool visible) {
@@ -167,6 +176,13 @@ class DashcamController extends ChangeNotifier {
       if (isRecording) {
         try {
           lastRecordingPath = await bridge.stopRecording();
+          analytics?.recordingEnded(EndReason.user);
+        } on DashcamException catch (e) {
+          // notRecording: native stopped by itself and its event will say why.
+          if (e.code != DashcamErrorCode.notRecording) {
+            analytics?.recordingEnded(EndReason.stopFailed);
+          }
+          rethrow;
         } finally {
           // Whatever native answered, this file is no longer being written.
           _setRecording(false);
@@ -180,9 +196,10 @@ class DashcamController extends ChangeNotifier {
           activeRecordingPath = null;
           rethrow;
         }
+        analytics?.recordingStarted(path, setSys.value, hasAudio: hasAudio);
         _setRecording(true);
       }
-    });
+    }, isRecording ? 'stop' : 'start');
     isBusy = false;
     notifyListeners();
   }
@@ -200,6 +217,7 @@ class DashcamController extends ChangeNotifier {
       if (permission == MicrophonePermission.notDetermined) {
         permission = await bridge.requestMicrophonePermission();
       }
+      analytics?.microphonePermission(permission.name);
       await _saveRecordAudio(permission == MicrophonePermission.granted);
     } on DashcamException catch (e) {
       error = e.code;
@@ -262,6 +280,7 @@ class DashcamController extends ChangeNotifier {
   void _showSpeedAlert(SpeedAlert alert) {
     if (!setSys.value.speedAlert) return; // switched off while in flight
     if (!_homeVisible && !isRecording) return; // arrived after pausing
+    analytics?.speedAlert();
     speedAlert.value = alert;
     _speedAlertTimer?.cancel();
     _speedAlertTimer = Timer(speedAlertDuration, () => speedAlert.value = null);
@@ -296,11 +315,15 @@ class DashcamController extends ChangeNotifier {
   void _onEvent(CameraEvent event) {
     switch (event) {
       case SafetyAlert(:final reason):
+        analytics?.distanceAlert();
         alerts.play(reason);
       case SpeedAlert():
         _showSpeedAlert(event);
       case ComputeTuneProgress():
         computeTune.value = event;
+        if (event.state != ComputeTuneState.running) {
+          analytics?.computeTune(event.state.name, event.choice);
+        }
         if (event.state == ComputeTuneState.done) {
           _tunedThisSession = true;
           notifyListeners();
@@ -311,8 +334,9 @@ class DashcamController extends ChangeNotifier {
       case PreviewChanged(preview: final next):
         preview = next;
         notifyListeners();
-      case RecordingChanged(isRecording: final value, :final path):
+      case RecordingChanged(isRecording: final value, :final path, :final reason):
         if (path != null) lastRecordingPath = path;
+        if (!value) analytics?.recordingEnded(reason);
         _setRecording(value);
       case ViewOrientationChanged():
         break; // consumed by OrientationController
@@ -321,6 +345,7 @@ class DashcamController extends ChangeNotifier {
           _saveRecordAudio(false);
         }
       case CameraFailure(error: final failure):
+        analytics?.cameraError('native', failure.code.wire);
         error = failure.code;
         notifyListeners();
     }

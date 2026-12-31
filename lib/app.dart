@@ -34,7 +34,7 @@ class DashcamApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => KitApp(
-        title: 'aDashcam',
+        title: setSys.value.appName,
         setApp: setApp,
         strings: appStrings,
         overlay: SpeedAlertOverlay(alert: dashcam.speedAlert, orientation: orientation),
@@ -58,12 +58,25 @@ class _DashcamRootState extends State<_DashcamRoot> {
 
   DashcamApp get app => widget.app;
 
+  /// In the same order as the tabs below.
+  static final _screens = [
+    'home',
+    if (kDebugLogFile) 'debug',
+    'gallery',
+    'premium',
+    'settings',
+  ];
+
+  void _logScreen(int index) => Analytics.instance.logScreen(_screens[index]);
+
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onResume: () => app.dashcam.start(), // idempotent on the native side
+      onHide: () => app.dashcam.appHidden(),
     );
+    _logScreen(0);
   }
 
   @override
@@ -87,7 +100,10 @@ class _DashcamRootState extends State<_DashcamRoot> {
   Widget build(BuildContext context) => AppShell(
         orientation: app.orientation,
         // Home is always the first tab; elsewhere the camera can rest.
-        onTabChanged: (index) => app.dashcam.setHomeVisible(index == 0),
+        onTabChanged: (index) {
+          app.dashcam.setHomeVisible(index == 0);
+          _logScreen(index);
+        },
         tabs: [
           ShellTab(
             icon: CupertinoIcons.video_camera,
