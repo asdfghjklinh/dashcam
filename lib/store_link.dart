@@ -4,7 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// TODO: the number in the App Store link (App Store Connect → App Information
 /// → Apple ID). Until it is set, the iOS button does nothing.
-const _appStoreId = '';
+const _appStoreId = '6476042251';
+/// TODO: đang xài ID của aTheftAlarm App Store để thử nghiệm
 
 /// CFBundleShortVersionString on iOS, versionName on Android.
 Future<String> currentAppVersion() async => (await PackageInfo.fromPlatform()).version;

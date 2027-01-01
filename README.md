@@ -100,7 +100,15 @@ Cài mới: Firebase tự ghi `first_open`. Gỡ app: `app_remove` chỉ có tr�
 
 ## Remote Config và thông báo cập nhật
 
-Firebase console → Remote Config: tạo tham số `app_update_config` (kiểu JSON) rồi **Publish**.
+Firebase console → Remote Config: tạo hai tham số kiểu JSON rồi **Publish**.
+
+| Tham số | Ai đọc |
+|---|---|
+| `app_update_ios` | chỉ iOS |
+| `app_update_android` | chỉ Android |
+
+Hai biến cùng định dạng và độc lập nhau. Chỉ sửa biến của nền tảng vừa phát hành.
+Để trống thì nền tảng đó không hiện gì.
 
 ```json
 {
@@ -116,6 +124,7 @@ Firebase console → Remote Config: tạo tham số `app_update_config` (kiểu 
 - Kiểm tra khi mở app và khi quay lại app. Đang quay thì đợi dừng quay mới hiện.
 - Bản release tải mới tối đa 1 lần mỗi giờ; bản debug tải mỗi lần.
 - Thiếu `latest` hoặc JSON sai: không hiện gì.
+- Chỉ sửa `latest` sau khi bản mới đã tải được trên store của nền tảng đó.
 - "Để sau" được nhớ theo `latest`; chỉ hỏi lại khi `latest` cao hơn.
 - Điền App Store ID trong `lib/store_link.dart`.
 

@@ -1,8 +1,23 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../remote_config/remote_config.dart';
 import 'app_update.dart';
 import 'semver.dart';
+
+/// One remote variable per platform, so that releasing on one store never
+/// prompts users of the other. Both hold the same JSON format.
+abstract final class AppUpdateKeys {
+  static const ios = 'app_update_ios';
+  static const android = 'app_update_android';
+
+  /// The variable this device reads. '' (never prompts) elsewhere.
+  static String get current => switch (defaultTargetPlatform) {
+        TargetPlatform.iOS => ios,
+        TargetPlatform.android => android,
+        _ => '',
+      };
+}
 
 /// The newest version the user answered "Later" to.
 abstract interface class DismissedUpdateStore {
@@ -24,10 +39,11 @@ class PrefsDismissedUpdateStore implements DismissedUpdateStore {
 class UpdateChecker {
   UpdateChecker({
     required this.currentVersion,
-    this.key = 'app_update_config',
+    String? key,
     RemoteConfig? config,
     DismissedUpdateStore? dismissed,
-  })  : _config = config,
+  })  : key = key ?? AppUpdateKeys.current,
+        _config = config,
         dismissed = dismissed ?? PrefsDismissedUpdateStore();
 
   final Future<String> Function() currentVersion;

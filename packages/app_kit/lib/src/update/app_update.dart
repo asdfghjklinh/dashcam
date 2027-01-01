@@ -14,7 +14,7 @@ enum UpdateStatus {
   none,
 }
 
-/// The `app_update_config` JSON.
+/// The JSON of an app update variable (see AppUpdateKeys).
 @immutable
 class AppUpdateConfig {
   const AppUpdateConfig({

@@ -26,7 +26,10 @@ Future<void> main() async {
     galleryPrefs.load(),
     useFirebaseAnalytics(),
     // Add new remote variables and their defaults here.
-    useFirebaseRemoteConfig(defaults: const {'app_update_config': ''}),
+    useFirebaseRemoteConfig(defaults: const {
+      AppUpdateKeys.ios: '',
+      AppUpdateKeys.android: '',
+    }),
   ]);
 
   final bridge = MethodChannelCameraBridge();
