@@ -129,3 +129,21 @@ Hai biến cùng định dạng và độc lập nhau. Chỉ sửa biến của 
 - Điền App Store ID trong `lib/store_link.dart`.
 
 Thêm biến mới: thêm mặc định ở `main.dart`, đọc bằng `RemoteConfig.instance.getString/getBool/getInt/getDouble`.
+
+## Phản hồi và phiên bản (Cài đặt chung)
+
+- Thư gửi tới `supportEmail` trong `lib/support_mail.dart`: thử Gmail, rồi app thư mặc định, cuối cùng
+  hiện địa chỉ để sao chép.
+- Dòng phiên bản đổi thành "Cập nhật ứng dụng a.b.c → x.y.z" khi `latest` cao hơn. Bấm vào mở store.
+- Đang quay thì cả hai dòng bị mờ, vì rời app sẽ dừng quay.
+- Android, thêm vào `AndroidManifest.xml` (ngoài thẻ `<application>`):
+
+```xml
+<queries>
+  <package android:name="com.google.android.gm" />
+  <intent>
+    <action android:name="android.intent.action.SENDTO" />
+    <data android:scheme="mailto" />
+  </intent>
+</queries>
+```

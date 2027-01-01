@@ -55,6 +55,10 @@ dependencies:
   package_info_plus: ^10.2.0
   # 8. Mở url App Store, Play Store
   url_launcher: ^6.3.0
+  # 9. Khởi chạy Android Intent từ code Flutter để mở thẳng Gmail
+  android_intent_plus: ^6.1.0
+  # 10. Lấy thông tin phần cứng và hệ điều hành của thiết bị để gửi mail
+  device_info_plus: ^13.3.0
   # 11. Localizable
 #  flutter_localizations:
 #    sdk: flutter

@@ -9,6 +9,8 @@ export 'src/orientation/orientation_controller.dart';
 export 'src/orientation/oriented.dart';
 export 'src/orientation/view_orientation.dart';
 export 'src/remote_config/remote_config.dart';
+export 'src/support/feedback_mail.dart';
+export 'src/support/support_rows.dart';
 export 'src/update/app_update.dart';
 export 'src/update/semver.dart';
 export 'src/update/update_checker.dart';

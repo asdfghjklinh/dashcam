@@ -7,13 +7,14 @@ import '../settings/settings_controller.dart';
 import 'settings_rows.dart';
 import 'settings_section.dart';
 
-/// Theme / language / orientation / font size. Drop into any app's settings screen.
+/// Theme / language / orientation / font size, then the app's [extraRows]. Drop into any app's settings screen.
 class GeneralSettingsSection extends StatelessWidget {
   const GeneralSettingsSection({
     super.key,
     required this.setApp,
     required this.orientation,
     this.orientationEnabled = true,
+    this.extraRows = const [],
   });
 
   final SettingsController<SetApp> setApp;
@@ -21,6 +22,8 @@ class GeneralSettingsSection extends StatelessWidget {
 
   /// false while the app has locked the orientation (e.g. recording).
   final bool orientationEnabled;
+
+  final List<Widget> extraRows;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +67,7 @@ class GeneralSettingsSection extends StatelessWidget {
             labelOf: (v) => context.tr('font.${v.name}'),
             onChanged: (v) => setApp.update((s) => s.copyWith(isFontSize: v)),
           ),
+          ...extraRows,
         ],
       ),
     );

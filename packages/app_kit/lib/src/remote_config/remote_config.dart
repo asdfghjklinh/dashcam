@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Values the developer can change without releasing a new build.
 /// app_kit has no SDK of its own: plug one in at startup (app_kit_firebase).
 ///
@@ -8,6 +10,10 @@ abstract class RemoteConfig {
 
   /// The app-wide instance. Returns empty values until the app sets one.
   static RemoteConfig instance = const EmptyRemoteConfig();
+
+  /// Counts downloads of new values, so widgets can rebuild. Implementations
+  /// add 1 after [refresh] changed something.
+  static final updates = ValueNotifier<int>(0);
 
   /// Downloads new values. Never throws: offline keeps the last ones.
   Future<void> refresh();

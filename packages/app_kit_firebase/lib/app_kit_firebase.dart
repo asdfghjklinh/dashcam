@@ -50,7 +50,7 @@ class FirebaseRemoteConfigService extends RemoteConfig {
   @override
   Future<void> refresh() async {
     try {
-      await _remote.fetchAndActivate();
+      if (await _remote.fetchAndActivate()) RemoteConfig.updates.value++;
     } catch (error) {
       debugPrint('remote config fetch failed: $error');
     }

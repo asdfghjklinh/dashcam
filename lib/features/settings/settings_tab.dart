@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../dashcam/dashcam_controller.dart';
 import '../../dashcam/set_sys.dart';
+import '../../store_link.dart';
+import '../../support_mail.dart';
 import 'compute_tune_row.dart';
 import 'speed_alert_row.dart';
 
@@ -33,6 +35,26 @@ class SettingsTab extends StatelessWidget {
             setApp: setApp,
             orientation: orientation,
             orientationEnabled: !dashcam.isRecording,
+            extraRows: [
+              // Leaving the app stops a recording, so both wait until it ends.
+              Dimmed(
+                enabled: !dashcam.isRecording,
+                child: FeedbackRow(
+                  onTap: (rowContext) => sendFeedback(
+                    rowContext,
+                    appName: setSys.value.appName,
+                    orientation: orientation,
+                  ),
+                ),
+              ),
+              Dimmed(
+                enabled: !dashcam.isRecording,
+                child: const AppVersionRow(
+                  currentVersion: currentAppVersion,
+                  onTap: openStore,
+                ),
+              ),
+            ],
           ),
         ],
       ),
