@@ -12,6 +12,7 @@ import 'features/settings/settings_tab.dart';
 import 'features/speed/speed_alert_overlay.dart';
 import 'media/gallery_prefs.dart';
 import 'media/video_library.dart';
+import 'store_link.dart';
 import 'strings.dart';
 
 class DashcamApp extends StatelessWidget {
@@ -55,6 +56,9 @@ class _DashcamRoot extends StatefulWidget {
 class _DashcamRootState extends State<_DashcamRoot> {
   late final AppLifecycleListener _lifecycle;
   bool _started = false;
+  int _tab = 0;
+
+  final _updates = UpdateChecker(currentVersion: currentAppVersion);
 
   DashcamApp get app => widget.app;
 
@@ -97,10 +101,24 @@ class _DashcamRootState extends State<_DashcamRoot> {
   }
 
   @override
-  Widget build(BuildContext context) => AppShell(
+  Widget build(BuildContext context) => AppUpdateGate(
+        checker: _updates,
+        orientation: app.orientation,
+        openStore: openStore,
+        // A forced update must never cover the stop button.
+        busy: app.dashcam,
+        isBusy: () => app.dashcam.isRecording || app.dashcam.isBusy,
+        // The camera rests behind a forced update.
+        onBlockingChanged: (blocked) =>
+            app.dashcam.setHomeVisible(!blocked && _tab == 0),
+        child: _buildShell(),
+      );
+
+  Widget _buildShell() => AppShell(
         orientation: app.orientation,
         // Home is always the first tab; elsewhere the camera can rest.
         onTabChanged: (index) {
+          _tab = index;
           app.dashcam.setHomeVisible(index == 0);
           _logScreen(index);
         },

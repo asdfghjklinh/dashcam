@@ -26,6 +26,13 @@ const StringTables kitStrings = {
     'common.cancel': 'Cancel',
     'common.back': 'Back',
     'common.done': 'Done',
+    'update.forceTitle': 'Update required',
+    'update.optionalTitle': 'A new version is available',
+    'update.versions': 'Version {current} → {latest}',
+    'update.defaultMessage':
+        'Update to get the latest features, improvements and fixes.',
+    'update.now': 'Update now',
+    'update.later': 'Later',
   },
   'vi': {
     'general.title': 'Cài đặt chung',
@@ -47,6 +54,13 @@ const StringTables kitStrings = {
     'common.cancel': 'Huỷ',
     'common.back': 'Quay lại',
     'common.done': 'Xong',
+    'update.forceTitle': 'Cần cập nhật ứng dụng',
+    'update.optionalTitle': 'Đã có phiên bản mới',
+    'update.versions': 'Phiên bản {current} → {latest}',
+    'update.defaultMessage':
+        'Vui lòng cập nhật để có các tính năng, cải tiến và bản sửa lỗi mới nhất.',
+    'update.now': 'Cập nhật ngay',
+    'update.later': 'Để sau',
   },
 };
 

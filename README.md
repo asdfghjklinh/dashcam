@@ -97,3 +97,26 @@ Cài mới: Firebase tự ghi `first_open`. Gỡ app: `app_remove` chỉ có tr�
 Để dùng tham số trong báo cáo, đăng ký ở Analytics → Custom definitions
 (chữ: end_reason, resolution, perf_mode, code, stage; số: duration_s, fps, size_mb).
 
+
+## Remote Config và thông báo cập nhật
+
+Firebase console → Remote Config: tạo tham số `app_update_config` (kiểu JSON) rồi **Publish**.
+
+```json
+{
+  "latest": "18.4.0",
+  "min_supported": "10.0.0",
+  "force_versions": ["12.3.2", "13.1.0"],
+  "optional_versions": ["10.6.0", "15.3.6"],
+  "message": "Phiên bản mới đã có nhiều cải tiến."
+}
+```
+
+- Phiên bản hiện tại là phần trước dấu `+` của `version` trong `pubspec.yaml`.
+- Kiểm tra khi mở app và khi quay lại app. Đang quay thì đợi dừng quay mới hiện.
+- Bản release tải mới tối đa 1 lần mỗi giờ; bản debug tải mỗi lần.
+- Thiếu `latest` hoặc JSON sai: không hiện gì.
+- "Để sau" được nhớ theo `latest`; chỉ hỏi lại khi `latest` cao hơn.
+- Điền App Store ID trong `lib/store_link.dart`.
+
+Thêm biến mới: thêm mặc định ở `main.dart`, đọc bằng `RemoteConfig.instance.getString/getBool/getInt/getDouble`.

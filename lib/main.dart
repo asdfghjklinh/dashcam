@@ -1,7 +1,6 @@
 import 'package:app_kit/app_kit.dart';
 import 'package:app_kit_firebase/app_kit_firebase.dart';
 import 'package:flutter/widgets.dart';
-import 'package:z_debug/debug_provider.dart';
 
 import 'app.dart';
 import 'dashcam/alert_player.dart';
@@ -15,7 +14,6 @@ import 'media/media_reader.dart';
 import 'media/video_library.dart';
 
 Future<void> main() async {
-  zLog('---------> Main đã chạy');
   WidgetsFlutterBinding.ensureInitialized();
   await OrientationController.lockInterfaceToPortrait();
 
@@ -27,6 +25,8 @@ Future<void> main() async {
     setSys.load(),
     galleryPrefs.load(),
     useFirebaseAnalytics(),
+    // Add new remote variables and their defaults here.
+    useFirebaseRemoteConfig(defaults: const {'app_update_config': ''}),
   ]);
 
   final bridge = MethodChannelCameraBridge();
