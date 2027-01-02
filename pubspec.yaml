@@ -104,6 +104,7 @@ flutter:
     - assets/models/
     - assets/sounds/
     - assets/images/
+    - assets/icon/icon_1024x1024_rim_highlight_3.png # appbar icon
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

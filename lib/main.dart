@@ -15,12 +15,11 @@ import 'media/media_reader.dart';
 import 'media/video_library.dart';
 
 Future<void> main() async {
-  WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
-  // 1. Giữ màn hình chờ lại
-  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
-
-  // 2. Chạy các tác vụ khởi tạo: (Firebase, SharedPreferences, API...)
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  // The native splash screen stays until everything below is ready.
+  FlutterNativeSplash.preserve(widgetsBinding: binding);
   await OrientationController.lockInterfaceToPortrait();
+
   final setApp = SetApp.controller();
   final setSys = SetSys.controller();
   final galleryPrefs = GalleryPrefs.controller();
@@ -66,7 +65,7 @@ Future<void> main() async {
     recordingPath: () => dashcam.activeRecordingPath,
   );
 
-  // 3. Tắt màn hình chờ khi đã sẵn sàng
+  // The splash goes away as soon as the first Flutter frame can be drawn.
   FlutterNativeSplash.remove();
 
   runApp(DashcamApp(

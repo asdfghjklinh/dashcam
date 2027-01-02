@@ -114,8 +114,23 @@ class _DashcamRootState extends State<_DashcamRoot> {
         child: _buildShell(),
       );
 
+  static const _appIcon = 'assets/icon/icon_1024x1024_rim_highlight_3.png';
+
+  /// The source icon is square, so the corners are rounded here as iOS does.
+  Widget _titleIcon() => ClipRRect(
+        borderRadius: BorderRadius.circular(kShellTitleIconSize * 0.225),
+        child: Image.asset(
+          _appIcon,
+          // Decoded at screen size, not as 1024x1024 in memory.
+          cacheWidth: (kShellTitleIconSize * MediaQuery.devicePixelRatioOf(context)).round(),
+          filterQuality: FilterQuality.medium,
+          excludeFromSemantics: true,
+        ),
+      );
+
   Widget _buildShell() => AppShell(
         orientation: app.orientation,
+        titleIcon: _titleIcon(),
         // Home is always the first tab; elsewhere the camera can rest.
         onTabChanged: (index) {
           _tab = index;

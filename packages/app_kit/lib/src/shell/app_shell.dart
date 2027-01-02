@@ -9,6 +9,10 @@ import 'content_navigator.dart';
 const double kShellNavBarHeight = 44;
 const double kShellTabBarHeight = 49;
 
+/// Side of [AppShell.titleIcon] and its distance to the title.
+const double kShellTitleIconSize = 28;
+const double _titleIconGap = 8;
+
 class ShellTab {
   const ShellTab({
     required this.icon,
@@ -44,6 +48,7 @@ class AppShell extends StatefulWidget {
     this.navBarOffset = 0,
     this.tabBarOffset = 0,
     this.onTabChanged,
+    this.titleIcon,
   });
 
   final List<ShellTab> tabs;
@@ -51,6 +56,10 @@ class AppShell extends StatefulWidget {
 
   /// Called when another tab is shown (not when the current one is tapped).
   final ValueChanged<int>? onTabChanged;
+
+  /// Shown just before the title on every tab, e.g. the app icon. It is sized
+  /// to [kShellTitleIconSize]; the title itself stays centred.
+  final Widget? titleIcon;
 
   /// Added to the default heights.
   final double navBarOffset;
@@ -128,20 +137,37 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _buildNavBar(BuildContext context, ShellTab tab) => SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: kShellNavBarHeight + widget.navBarOffset,
-          child: Center(
-            child: Text(
-              (tab.title ?? tab.label)(context),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
-            ),
+  Widget _buildNavBar(BuildContext context, ShellTab tab) {
+    final icon = widget.titleIcon;
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: kShellNavBarHeight + widget.navBarOffset,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                SizedBox.square(dimension: kShellTitleIconSize, child: icon),
+                const SizedBox(width: _titleIconGap),
+              ],
+              Flexible(
+                child: Text(
+                  (tab.title ?? tab.label)(context),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
+                ),
+              ),
+              // As wide as the icon side, so the title is exactly centred.
+              if (icon != null) const SizedBox(width: kShellTitleIconSize + _titleIconGap),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 
   Widget _buildTab(int i) {
     final tab = widget.tabs[i];
