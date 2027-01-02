@@ -59,6 +59,10 @@ dependencies:
   android_intent_plus: ^6.1.0
   # 10. Lấy thông tin phần cứng và hệ điều hành của thiết bị để gửi mail
   device_info_plus: ^13.3.0
+  # 11. Tạo icon tự động
+  flutter_launcher_icons: ^0.14.4
+  # 12. Tạo ảnh trên màn hình splash
+  flutter_native_splash: ^2.4.8
   # 11. Localizable
 #  flutter_localizations:
 #    sdk: flutter
@@ -126,3 +130,12 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icon/icon_1024x1024_rim_highlight_3.png"
+  min_sdk_android: 21
+  remove_alpha_ios: true # Bắt buộc: Xóa nền trong suốt để tránh bị App Store từ
+  adaptive_icon_background: "#000000" # Hoặc đường dẫn tới ảnh nền
+  adaptive_icon_foreground: "assets/icon/icon_1024x1024_rim_highlight_3.png"

@@ -1,0 +1,24 @@
+# Tạo màn hình Splash khi khởi động app
+flutter_native_splash:
+  # 1. Cấu hình chung (iOS & Android dưới 12)
+  color: "#FFFFFF" # Màu nền bắt buộc (mã Hex)
+  image: assets/icon/icon_1024x1024_rim_highlight_3.png # Đường dẫn ảnh logo ở giữa
+
+  # Tùy chọn chế độ tối (Dark Mode - tự đổi theo cài đặt hệ thống)
+  color_dark: "#121212"
+  image_dark: assets/icon/icon_1024x1024_rim_highlight_3.png
+
+  # 2. Cấu hình riêng cho Android 12 trở lên (Bắt buộc phải có để không bị lỗi icon)
+  android_12:
+    color: "#FFFFFF"
+    image: assets/icon/icon_1024x1024_rim_highlight_3.png
+    icon_background_color: "#FFFFFF" # Màu nền tròn bao quanh logo (tùy chọn)
+
+    # Dark mode cho Android 12+
+    color_dark: "#121212"
+    image_dark: assets/icon/icon_1024x1024_rim_highlight_3.png
+    icon_background_color_dark: "#121212"
+
+  # 3. Tùy chỉnh hiển thị
+  fullscreen: true # Ẩn thanh trạng thái (status bar) lúc mở app
+  web: false # Tắt nếu không build web

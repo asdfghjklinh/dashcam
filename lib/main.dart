@@ -1,6 +1,7 @@
 import 'package:app_kit/app_kit.dart';
 import 'package:app_kit_firebase/app_kit_firebase.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 
 import 'app.dart';
 import 'dashcam/alert_player.dart';
@@ -14,9 +15,12 @@ import 'media/media_reader.dart';
 import 'media/video_library.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await OrientationController.lockInterfaceToPortrait();
+  WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  // 1. Giữ màn hình chờ lại
+  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
+  // 2. Chạy các tác vụ khởi tạo: (Firebase, SharedPreferences, API...)
+  await OrientationController.lockInterfaceToPortrait();
   final setApp = SetApp.controller();
   final setSys = SetSys.controller();
   final galleryPrefs = GalleryPrefs.controller();
@@ -61,6 +65,9 @@ Future<void> main() async {
     reader: FileMediaReader(),
     recordingPath: () => dashcam.activeRecordingPath,
   );
+
+  // 3. Tắt màn hình chờ khi đã sẵn sàng
+  FlutterNativeSplash.remove();
 
   runApp(DashcamApp(
     setApp: setApp,
